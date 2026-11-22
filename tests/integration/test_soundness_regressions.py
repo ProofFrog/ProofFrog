@@ -785,6 +785,15 @@ CASES = [
      "a game's read of its own field as G.c was one fixed value, not the field"),
     ("F-426", "field_read_control.proof", "accept", "type checker",
      "positive control: a field read by its bare name still verifies"),
+    ("SINK-DECLARATION-TYPE-READ", "attack.proof", "reject",
+     "SinkDeclarationIntoBranch",
+     "inlining put a written field in a ModInt modulus (ModInt<c> v = a;), and "
+     "the sink moved the declaration past c = c + 1; (F-420's class, caught "
+     "before release)"),
+    ("SINK-DECLARATION-TYPE-READ", "control.proof", "accept",
+     "SinkDeclarationIntoBranch",
+     "positive control: the declaration before the if and in its only branch, "
+     "with no write in between, are identified"),
     ("MEMBER-READ-IF-CONDITION-ALIAS", "stale_definition.proof", "reject",
      "IfConditionAliasSubstitution",
      "a field read only via M.keys escaped the Initialize-only check"),

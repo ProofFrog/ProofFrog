@@ -772,6 +772,11 @@ CASES = [
      "positive control: the bare declaration with a later store and the "
      "declaration with the value, both before c changes, are identified "
      "(the modulus bound to a variable nothing writes)"),
+    ("F-420", "attack_move.proof", "reject", "MergeBareDeclaration",
+     "the same with the bare declaration moved to the start of the branch"),
+    ("F-420", "control_move.proof", "accept", "MergeBareDeclaration",
+     "positive control: the declaration above the if and at the start of "
+     "its only branch, with no write in between, are identified"),
     ("MEMBER-READ-IF-CONDITION-ALIAS", "stale_definition.proof", "reject",
      "IfConditionAliasSubstitution",
      "a field read only via M.keys escaped the Initialize-only check"),

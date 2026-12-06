@@ -1,0 +1,16 @@
+import 'ChainPRF.primitive';
+import 'EarlyReturn.game';
+
+proof:
+
+let:
+    Int lambda;
+    Int k;
+    ChainPRF F = ChainPRF(lambda, 1);
+
+theorem:
+    EarlyReturn(F, k);
+
+games:
+    EarlyReturn(F, k).Left against EarlyReturn(F, k).Adversary;
+    EarlyReturn(F, k).Right against EarlyReturn(F, k).Adversary;

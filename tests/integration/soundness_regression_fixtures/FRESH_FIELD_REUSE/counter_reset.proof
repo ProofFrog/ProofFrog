@@ -1,0 +1,16 @@
+import 'ChainPRF.primitive';
+import 'CounterReset.game';
+
+proof:
+
+let:
+    Int lambda;
+    Int k;
+    ChainPRF F = ChainPRF(lambda, 1);
+
+theorem:
+    CounterReset(F, k);
+
+games:
+    CounterReset(F, k).Left against CounterReset(F, k).Adversary;
+    CounterReset(F, k).Right against CounterReset(F, k).Adversary;

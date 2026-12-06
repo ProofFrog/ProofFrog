@@ -41,6 +41,7 @@ from proof_frog.transforms.sampling import (
     MergeProductSamples,
     SinkUniformSample,
     SingleCallFieldToLocal,
+    CounterGuardedFreshFieldReuse,
 )
 from proof_frog.transforms.random_functions import (
     ExtractRFCalls,
@@ -7129,3 +7130,70 @@ def test_expand_optional_tuple_local_near_miss(body: str, reason: str) -> None:
         if nm.transform_name == "Expand Tuples" and nm.variable == "t"
     ]
     assert misses and reason in misses[0].reason, ctx.near_misses
+
+
+_CHAIN_GAME = """
+    Game G(ChainPRF F, Int h) {
+        Int count;
+        BitString<lambda> ck;
+        Void Initialize() {
+            count = 0;
+            ck <- BitString<lambda>;
+        }
+        BitString<lambda> Next() {
+            count = count + 1;
+            if (count < h) {
+                BitString<lambda> r <- BitString<lambda>;
+                ck <- BitString<lambda>;
+                return r;
+            } else if (count == h) {
+                BitString<lambda> u <- BitString<lambda>;
+                ck = F.evaluate(u, 0^1);
+                return F.evaluate(u, 1^1);
+            } else {
+                BitString<lambda> k = ck;
+                ck = F.evaluate(k, 0^1);
+                return F.evaluate(k, 1^1);
+            }
+        }
+        EXTRA
+    }
+"""
+
+
+def _fresh_reuse_misses(ctx: PipelineContext) -> list[NearMiss]:
+    return [
+        nm
+        for nm in ctx.near_misses
+        if nm.transform_name == "Counter Guarded Fresh Field Reuse"
+    ]
+
+
+def test_fresh_reuse_near_miss_when_another_oracle_reads_field() -> None:
+    """A Corrupt oracle reading the chain key: the step-h draw is kept."""
+    game = frog_parser.parse_game(
+        _CHAIN_GAME.replace("EXTRA", "BitString<lambda> Corrupt() { return ck; }")
+    )
+    ctx = _make_ctx()
+    assert CounterGuardedFreshFieldReuse().apply(game, ctx) == game
+    misses = _fresh_reuse_misses(ctx)
+    assert [(nm.variable, nm.method) for nm in misses] == [("ck", "Next")]
+    assert "method 'Corrupt' mentions 'ck'" in misses[0].reason
+
+
+def test_fresh_reuse_near_miss_when_counter_reset() -> None:
+    game = frog_parser.parse_game(
+        _CHAIN_GAME.replace("EXTRA", "Void Reset() { count = 0; }")
+    )
+    ctx = _make_ctx()
+    assert CounterGuardedFreshFieldReuse().apply(game, ctx) == game
+    misses = _fresh_reuse_misses(ctx)
+    assert len(misses) == 1
+    assert "'Reset' writes the counter 'count'" in misses[0].reason
+
+
+def test_fresh_reuse_no_near_miss_when_it_fires() -> None:
+    game = frog_parser.parse_game(_CHAIN_GAME.replace("EXTRA", ""))
+    ctx = _make_ctx()
+    assert CounterGuardedFreshFieldReuse().apply(game, ctx) != game
+    assert not _fresh_reuse_misses(ctx)

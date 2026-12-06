@@ -1,0 +1,16 @@
+import 'ChainPRF.primitive';
+import 'CorruptOracle.game';
+
+proof:
+
+let:
+    Int lambda;
+    Int k;
+    ChainPRF F = ChainPRF(lambda, 1);
+
+theorem:
+    CorruptOracle(F, k);
+
+games:
+    CorruptOracle(F, k).Left against CorruptOracle(F, k).Adversary;
+    CorruptOracle(F, k).Right against CorruptOracle(F, k).Adversary;

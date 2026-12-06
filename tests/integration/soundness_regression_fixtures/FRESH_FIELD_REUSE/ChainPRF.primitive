@@ -1,0 +1,8 @@
+// A length-preserving PRF: keys and outputs are both lambda bits, so an
+// output can serve as the next key (a KDF chain step).
+Primitive ChainPRF(Int lambda, Int in) {
+    Int lambda = lambda;
+    Int in = in;
+
+    deterministic BitString<lambda> evaluate(BitString<lambda> seed, BitString<in> input);
+}

@@ -1,0 +1,60 @@
+// The first branch returns the chain key it draws, so the adversary knows ck
+// when count == h. Right's step-h output F(ck, 1) is then computable (for any
+// F) and Left's F(u, 1) is not: the games differ, and Counter Guarded Fresh
+// Field Reuse must not turn Left into Right.
+
+import 'ChainPRF.primitive';
+
+Game Left(ChainPRF F, Int h) {
+    Int count;
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < h) {
+            ck <- BitString<F.lambda>;
+            return ck;
+        } else if (count == h) {
+            BitString<F.lambda> u <- BitString<F.lambda>;
+            ck = F.evaluate(u, 0^F.in);
+            return F.evaluate(u, 1^F.in);
+        } else {
+            BitString<F.lambda> k = ck;
+            ck = F.evaluate(k, 0^F.in);
+            return F.evaluate(k, 1^F.in);
+        }
+    }
+}
+
+Game Right(ChainPRF F, Int h) {
+    Int count;
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < h) {
+            ck <- BitString<F.lambda>;
+            return ck;
+        } else if (count == h) {
+            BitString<F.lambda> u = ck;
+            ck = F.evaluate(u, 0^F.in);
+            return F.evaluate(u, 1^F.in);
+        } else {
+            BitString<F.lambda> k = ck;
+            ck = F.evaluate(k, 0^F.in);
+            return F.evaluate(k, 1^F.in);
+        }
+    }
+}
+
+export as LeakFirstBranch;

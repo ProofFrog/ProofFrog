@@ -1,0 +1,31 @@
+// Outputs of a KDF chain look uniform. Real: the chain key starts uniform;
+// each Next() steps it with a PRF at two distinct constants, ck' = F(ck, 0)
+// and o = F(ck, 1). Random: each Next() returns a fresh uniform string.
+
+import 'ChainPRF.primitive';
+
+Game Real(ChainPRF F) {
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        BitString<F.lambda> k = ck;
+        ck = F.evaluate(k, 0^F.in);
+        return F.evaluate(k, 1^F.in);
+    }
+}
+
+Game Random(ChainPRF F) {
+    Void Initialize() {
+    }
+
+    BitString<F.lambda> Next() {
+        BitString<F.lambda> r <- BitString<F.lambda>;
+        return r;
+    }
+}
+
+export as ChainOutputs;

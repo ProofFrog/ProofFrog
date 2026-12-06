@@ -1,0 +1,16 @@
+import 'ChainPRF.primitive';
+import 'LeakFirstBranch.game';
+
+proof:
+
+let:
+    Int lambda;
+    Int k;
+    ChainPRF F = ChainPRF(lambda, 1);
+
+theorem:
+    LeakFirstBranch(F, k);
+
+games:
+    LeakFirstBranch(F, k).Left against LeakFirstBranch(F, k).Adversary;
+    LeakFirstBranch(F, k).Right against LeakFirstBranch(F, k).Adversary;

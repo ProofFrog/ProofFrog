@@ -13,6 +13,7 @@ from proof_frog.diagnostics import (
     detect_possibly_empty_draw_diff,
     detect_power_of_zero_diff,
     detect_guarded_bool_return_diff,
+    detect_snapshot_step_diff,
     DiffHunk,
 )
 from proof_frog.transforms._base import NearMiss
@@ -423,3 +424,48 @@ def test_detect_guarded_bool_return(
 ) -> None:
     hunk = DiffHunk(method="Probe", current_lines=current_lines, next_lines=next_lines)
     assert detect_guarded_bool_return_diff(hunk) is expected
+
+
+@pytest.mark.parametrize(
+    "current_lines, next_lines, expected",
+    [
+        # A chain step from a snapshot of field1 against one from field1
+        # itself (the hunk of a reused fresh key against a real step).
+        (
+            [
+                "-BitString<lambda> v2 = F.evaluate(field1, 1^1);",
+                "-field1 = F.evaluate(field1, 0^1);",
+                "-return v2;",
+            ],
+            [
+                "+BitString<lambda> v2 = field1;",
+                "+field1 = F.evaluate(v2, 0^1);",
+                "+return F.evaluate(v2, 1^1);",
+            ],
+            True,
+        ),
+        # The same, sides swapped.
+        (
+            ["-Int v1 = s;", "-s = v1 + 1;", "-return v1 * 2;"],
+            ["+Int v1 = s * 2;", "+s = s + 1;", "+return v1;"],
+            True,
+        ),
+        # Both sides snapshot-first: not this difference.
+        (
+            ["-Int v1 = s;", "-s = v1 + 1;", "-return v1;"],
+            ["+Int v1 = s;", "+s = v1 + 2;", "+return v1;"],
+            False,
+        ),
+        # A copy that is not followed by an update of its source.
+        (
+            ["-Int v1 = s;", "-return v1;"],
+            ["+s = s + 1;", "+return s;"],
+            False,
+        ),
+    ],
+)
+def test_detect_snapshot_step(
+    current_lines: list[str], next_lines: list[str], expected: bool
+) -> None:
+    hunk = DiffHunk(method="Probe", current_lines=current_lines, next_lines=next_lines)
+    assert detect_snapshot_step_diff(hunk) is expected

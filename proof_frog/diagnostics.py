@@ -424,6 +424,59 @@ def detect_guarded_bool_return_diff(hunk: DiffHunk) -> bool:
     )
 
 
+# `T v = x;`: a local declared as a copy of a variable.
+_COPY_LINE = re.compile(r"^\S.*\s(\w+) = (\w+);$")
+_ASSIGN_LINE = re.compile(r"^(\w+) = (.+);$")
+
+
+def detect_snapshot_step_diff(hunk: DiffHunk) -> bool:
+    """Check if one side updates a variable ``x`` from a snapshot of it
+    (``T v = x; x = e(v); ...``) and the other from ``x`` itself
+    (``x = e(x);``).
+
+    The engine does not move a later use of the snapshot ahead of the
+    update, so ``T v = x; x = e(v); return g(v);`` and ``T o = g(x);
+    x = e(x); return o;`` keep different canonical forms. Counter Guarded
+    Fresh Field Reuse produces the snapshot form when a chain step reuses
+    the field as its fresh key.
+    """
+    current = [_strip_diff_prefix(line) for line in hunk.current_lines]
+    next_lines = [_strip_diff_prefix(line) for line in hunk.next_lines]
+
+    def snapshot_updates(lines: list[str]) -> set[str]:
+        names: set[str] = set()
+        for idx, line in enumerate(lines):
+            match = _COPY_LINE.match(line)
+            if match is None:
+                continue
+            copy, source = match.groups()
+            for later in lines[idx + 1 :]:
+                update = _ASSIGN_LINE.match(later)
+                if (
+                    update is not None
+                    and update.group(1) == source
+                    and re.search(rf"\b{re.escape(copy)}\b", update.group(2))
+                ):
+                    names.add(source)
+                    break
+        return names
+
+    def self_updates(lines: list[str]) -> set[str]:
+        names: set[str] = set()
+        for line in lines:
+            update = _ASSIGN_LINE.match(line)
+            if update is not None and re.search(
+                rf"\b{re.escape(update.group(1))}\b", update.group(2)
+            ):
+                names.add(update.group(1))
+        return names
+
+    return bool(
+        snapshot_updates(current) & self_updates(next_lines)
+        or snapshot_updates(next_lines) & self_updates(current)
+    )
+
+
 _DETECTORS: list[tuple[Callable[[DiffHunk], bool], str, str]] = []
 
 
@@ -494,6 +547,16 @@ _register(
     + " are not folded",
     "Write the same form in both games: either the guarded 'return true;'"
     + " and 'return false;', or a return of the condition after the if",
+)
+
+_register(
+    detect_snapshot_step_diff,
+    "The engine does not reorder a state update written from a snapshot"
+    + " ('T k = s; s = e(k); return g(k);') into one that computes its output"
+    + " first ('T o = g(s); s = e(s); return o;'), or the reverse; Counter"
+    + " Guarded Fresh Field Reuse produces the snapshot form",
+    "Write each such update snapshot-first in both games:"
+    + " 'T k = s; s = e(k); return g(k);'",
 )
 
 ENGINE_LIMITATION_DETECTORS = _DETECTORS

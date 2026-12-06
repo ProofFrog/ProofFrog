@@ -2099,7 +2099,7 @@ class NormalizeCommutativeChainsTransformer(Transformer):
                             " call, so it may touch state and its position may"
                             " matter"
                         ),
-                        location=transformed.origin,
+                        location=expr.origin,
                         suggestion=(
                             "bind the call to a local before the expression"
                             " if its order relative to the other operands"

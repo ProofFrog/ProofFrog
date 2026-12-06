@@ -1,0 +1,69 @@
+// The guard bound is |S|, and a Grow oracle inserts into S by a <-uniq[S]
+// draw, so the bound changes between calls. Next() with count = 1 > |S| = 0
+// returns the initial ck; after two Grow() calls, Next() has count == |S| and
+// takes the step: Right returns the ck already seen, Left a fresh value. The
+// games differ, and Counter Guarded Fresh Field Reuse must not turn Left into
+// Right.
+
+import 'ChainPRF.primitive';
+Game Left(ChainPRF F) {
+    Int count;
+    BitString<F.lambda> ck;
+    Set<BitString<F.lambda>> S;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < |S|) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else if (count == |S|) {
+            BitString<F.lambda> u <- BitString<F.lambda>;
+            ck = F.evaluate(u, 0^F.in);
+            return u;
+        } else {
+            return ck;
+        }
+    }
+
+    BitString<F.lambda> Grow() {
+        BitString<F.lambda> x <-uniq[S] BitString<F.lambda>;
+        return x;
+    }
+}
+Game Right(ChainPRF F) {
+    Int count;
+    BitString<F.lambda> ck;
+    Set<BitString<F.lambda>> S;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < |S|) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else if (count == |S|) {
+            BitString<F.lambda> u = ck;
+            ck = F.evaluate(u, 0^F.in);
+            return u;
+        } else {
+            return ck;
+        }
+    }
+
+    BitString<F.lambda> Grow() {
+        BitString<F.lambda> x <-uniq[S] BitString<F.lambda>;
+        return x;
+    }
+}
+export as UniqBound;

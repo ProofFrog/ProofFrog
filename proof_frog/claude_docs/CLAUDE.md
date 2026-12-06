@@ -23,9 +23,11 @@ Pick the docs that match what you're doing:
   section of [MCP_GUIDE.md](MCP_GUIDE.md).
 - **Working on the ProofFrog engine, a new transform, or the EasyCrypt
   exporter** (source repo only — not applicable from an examples-only
-  checkout): the source repo has additional per-subdirectory CLAUDE.md
-  files under `proof_frog/transforms/` and `proof_frog/export/easycrypt/`
-  that are auto-loaded when editing under those directories.
+  checkout): read the section for the module you are changing in the
+  source repo's `docs/engine-internals.md`. The per-subdirectory
+  `proof_frog/transforms/CLAUDE.md` (and, where the exporter is present,
+  `proof_frog/export/easycrypt/CLAUDE.md`) is auto-loaded when editing
+  under that directory.
 
 ## What's here
 

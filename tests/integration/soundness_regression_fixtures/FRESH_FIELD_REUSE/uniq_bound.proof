@@ -1,0 +1,15 @@
+import 'ChainPRF.primitive';
+import 'UniqBound.game';
+
+proof:
+
+let:
+    Int lambda;
+    ChainPRF F = ChainPRF(lambda, 1);
+
+theorem:
+    UniqBound(F);
+
+games:
+    UniqBound(F).Left against UniqBound(F).Adversary;
+    UniqBound(F).Right against UniqBound(F).Adversary;

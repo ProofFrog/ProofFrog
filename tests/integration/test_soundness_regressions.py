@@ -996,6 +996,9 @@ CASES = [
     ("FRESH-FIELD-REUSE", "early_return.proof", "reject",
      "CounterGuardedFreshFieldReuse",
      "step h may return its key before overwriting the chain key"),
+    ("FRESH-FIELD-REUSE", "uniq_bound.proof", "reject",
+     "CounterGuardedFreshFieldReuse",
+     "the guard bound |S| grows through another oracle's <-uniq[S] draws"),
 ]
 # fmt: on
 

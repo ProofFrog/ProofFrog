@@ -333,6 +333,27 @@ def test_guard_bound_is_written_field() -> None:
     assert result == game
 
 
+def test_guard_bound_is_size_of_unique_sample_set() -> None:
+    """|S| grows with each `<-uniq[S]` draw of another oracle: a call with
+    count > |S| can return ck, and count == |S| can hold on a later call."""
+    game = _game(
+        params="ChainPRF F",
+        fields="Set<BitString<lambda>> S;",
+        first="count < |S|",
+        second="count == |S|",
+        arm_c="""
+            return ck;""",
+        extra="""
+    BitString<lambda> Grow() {
+        BitString<lambda> x <-uniq[S] BitString<lambda>;
+        return x;
+    }""",
+    )
+    result, ctx = _apply(game)
+    assert result == game
+    assert any("may change between calls" in r for r in _near_misses(ctx))
+
+
 def test_guard_bound_not_int() -> None:
     """A ModInt bound compares modulo q: count == h holds again after q
     calls, after real steps."""

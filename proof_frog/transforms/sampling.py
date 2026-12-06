@@ -2415,7 +2415,9 @@ _FRESH_REUSE = "Counter Guarded Fresh Field Reuse"
 
 
 def _written_names(game: frog_ast.Game) -> set[str]:
-    """Base names of every write target in the game's methods."""
+    """Base names of every write target in the game's methods. A
+    ``x <-uniq[S] T`` draw writes ``S`` as well as ``x``: it inserts the
+    drawn value, so ``|S|`` changes between calls."""
     names: set[str] = set()
 
     def _collect(node: frog_ast.ASTNode) -> bool:
@@ -2425,6 +2427,8 @@ def _written_names(game: frog_ast.Game) -> set[str]:
             base = lvalue_base_name(node.var)
             if base is not None:
                 names.add(base)
+        if isinstance(node, frog_ast.UniqueSample):
+            names.update(referenced_variable_names(node.unique_set))
         return False
 
     for method in game.methods:

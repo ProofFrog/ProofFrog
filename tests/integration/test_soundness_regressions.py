@@ -979,6 +979,23 @@ CASES = [
      "two non-deterministic calls in the written exponent cancelled"),
     ("STATE-RELATIONS", "drawn_fixed_key.proof", "reject", "OffsetFusion",
      "two non-deterministic calls in the fixed key's exponent cancelled"),
+    ("FRESH-FIELD-REUSE", "chain_control.proof", "accept",
+     "CounterGuardedFreshFieldReuse",
+     "positive control: a KDF chain hybrid, step i keyed by the field step i-1 drew"),
+    ("FRESH-FIELD-REUSE", "fresh_control.proof", "accept",
+     "CounterGuardedFreshFieldReuse",
+     "positive control: a fresh key at count == h equals the unread chain key"),
+    ("FRESH-FIELD-REUSE", "leak_first_branch.proof", "reject",
+     "CounterGuardedFreshFieldReuse",
+     "the first branch returns the chain key it draws"),
+    ("FRESH-FIELD-REUSE", "corrupt_oracle.proof", "reject",
+     "CounterGuardedFreshFieldReuse", "another oracle reveals the chain key"),
+    ("FRESH-FIELD-REUSE", "counter_reset.proof", "reject",
+     "CounterGuardedFreshFieldReuse",
+     "another oracle resets the counter, so count == h follows real steps"),
+    ("FRESH-FIELD-REUSE", "early_return.proof", "reject",
+     "CounterGuardedFreshFieldReuse",
+     "step h may return its key before overwriting the chain key"),
 ]
 # fmt: on
 

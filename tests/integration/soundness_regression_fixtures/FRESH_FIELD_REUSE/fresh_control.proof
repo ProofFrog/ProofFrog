@@ -1,0 +1,16 @@
+import 'ChainPRF.primitive';
+import 'FreshControl.game';
+
+proof:
+
+let:
+    Int lambda;
+    Int k;
+    ChainPRF F = ChainPRF(lambda, 1);
+
+theorem:
+    FreshControl(F, k);
+
+games:
+    FreshControl(F, k).Left against FreshControl(F, k).Adversary;
+    FreshControl(F, k).Right against FreshControl(F, k).Adversary;

@@ -1,0 +1,71 @@
+// A Reset oracle sets the counter back to 0, so step h can run again after
+// real steps, when ck is the next key of a chain whose outputs the adversary
+// has seen (for F(x, b) = x it knows ck). Right steps from that ck, Left from
+// a fresh key: the games differ, and Counter Guarded Fresh Field Reuse must
+// not turn Left into Right.
+
+import 'ChainPRF.primitive';
+
+Game Left(ChainPRF F, Int h) {
+    Int count;
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < h) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else if (count == h) {
+            BitString<F.lambda> u <- BitString<F.lambda>;
+            ck = F.evaluate(u, 0^F.in);
+            return F.evaluate(u, 1^F.in);
+        } else {
+            BitString<F.lambda> k = ck;
+            ck = F.evaluate(k, 0^F.in);
+            return F.evaluate(k, 1^F.in);
+        }
+    }
+
+    Void Reset() {
+        count = 0;
+    }
+}
+
+Game Right(ChainPRF F, Int h) {
+    Int count;
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < h) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else if (count == h) {
+            BitString<F.lambda> u = ck;
+            ck = F.evaluate(u, 0^F.in);
+            return F.evaluate(u, 1^F.in);
+        } else {
+            BitString<F.lambda> k = ck;
+            ck = F.evaluate(k, 0^F.in);
+            return F.evaluate(k, 1^F.in);
+        }
+    }
+
+    Void Reset() {
+        count = 0;
+    }
+}
+
+export as CounterReset;

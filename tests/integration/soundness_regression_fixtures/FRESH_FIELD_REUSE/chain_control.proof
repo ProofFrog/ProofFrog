@@ -1,0 +1,130 @@
+// Counter Guarded Fresh Field Reuse, positive control: a KDF chain's
+// outputs are pseudorandom, by a hybrid over chain steps (the structure of
+// CounterPRG_PRGSecurity). In the step hop HybBefore(i) -> Real compose
+// R_Step(i), step i of HybBefore steps from the field ck, drawn by the
+// previous call's first branch (or by Initialize when i = 1) and not read
+// since; the composed game steps from the challenger's fresh key. The pass
+// lets that fresh key be ck.
+//
+// Every real step is written ck-snapshot first (k = ck; ck = F(k, 0);
+// return F(k, 1);), the form the reused key takes in the composed game.
+
+import 'ChainPRF.primitive';
+import 'ChainPRFSecurity.game';
+import 'ChainOutputs.game';
+
+proof:
+
+let:
+    Int lambda;
+    Int q;
+    ChainPRF F = ChainPRF(lambda, 1);
+
+assume:
+    ChainPRFSecurity(F);
+    calls <= q;
+
+theorem:
+    ChainOutputs(F);
+
+games:
+    ChainOutputs(F).Real against ChainOutputs(F).Adversary;
+
+    assume HybBefore(F, 1).count >= 1;
+    assume R_Step(F, 1).count >= 1;
+
+    induction(i from 1 to q) {
+        HybBefore(F, i) against ChainOutputs(F).Adversary;
+        ChainPRFSecurity(F).Real compose R_Step(F, i) against ChainOutputs(F).Adversary;
+        ChainPRFSecurity(F).Random compose R_Step(F, i) against ChainOutputs(F).Adversary;
+        HybAfter(F, i) against ChainOutputs(F).Adversary;
+    }
+
+    assume R_Step(F, q).count < q + 1;
+    assume HybAfter(F, q).count < q + 1;
+
+    ChainOutputs(F).Random against ChainOutputs(F).Adversary;
+
+// HybBefore(i) = H(i-1): steps 1..i-1 return uniform outputs and set a
+// uniform chain key; step i onwards is real.
+Game HybBefore(ChainPRF F, Int h) {
+    Int count;
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < h) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else {
+            BitString<F.lambda> k = ck;
+            ck = F.evaluate(k, 0^F.in);
+            return F.evaluate(k, 1^F.in);
+        }
+    }
+}
+
+// HybAfter(i) = H(i): steps 1..i return uniform outputs and set a uniform
+// chain key; later steps are real.
+Game HybAfter(ChainPRF F, Int h) {
+    Int count;
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < h) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else if (count == h) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else {
+            BitString<F.lambda> k = ck;
+            ck = F.evaluate(k, 0^F.in);
+            return F.evaluate(k, 1^F.in);
+        }
+    }
+}
+
+// R_Step(i): steps before i as in H(i-1); step i asks the PRF challenger,
+// whose key plays the uniform chain key left by step i-1; later steps real.
+Reduction R_Step(ChainPRF F, Int h) compose ChainPRFSecurity(F) against ChainOutputs(F).Adversary {
+    Int count;
+    BitString<F.lambda> ck;
+
+    Void Initialize() {
+        count = 0;
+        ck <- BitString<F.lambda>;
+        challenger.Initialize();
+    }
+
+    BitString<F.lambda> Next() {
+        count = count + 1;
+        if (count < h) {
+            ck <- BitString<F.lambda>;
+            BitString<F.lambda> r <- BitString<F.lambda>;
+            return r;
+        } else if (count == h) {
+            ck = challenger.Lookup(0^F.in);
+            BitString<F.lambda> r = challenger.Lookup(1^F.in);
+            return r;
+        } else {
+            BitString<F.lambda> k = ck;
+            ck = F.evaluate(k, 0^F.in);
+            return F.evaluate(k, 1^F.in);
+        }
+    }
+}

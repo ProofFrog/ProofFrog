@@ -20,6 +20,7 @@ from .sampling import (
     SplitUniformSamples,
     SingleCallFieldToLocal,
     CounterGuardedFieldToLocal,
+    CounterGuardedFreshFieldReuse,
     SinkUniformSample,
     LocalizeInitOnlyFieldSample,
 )
@@ -148,6 +149,7 @@ CORE_PIPELINE: list[TransformPass] = [
     MergeBareDeclaration(),
     SingleCallFieldToLocal(),
     CounterGuardedFieldToLocal(),
+    CounterGuardedFreshFieldReuse(),
     SymbolicComputation(),
     SimplifySplice(),
     SliceOfInlineConcat(),

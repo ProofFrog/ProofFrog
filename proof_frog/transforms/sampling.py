@@ -26,6 +26,9 @@ from ..visitors import (
     referenced_variable_names,
     reassigns_or_rebinds,
     lvalue_base_name,
+    build_method_type_map,
+    expression_type,
+    with_proof_let_types,
 )
 from .symbolic import sympy_to_expression
 from ._base import (
@@ -2402,6 +2405,388 @@ class CounterGuardedFieldToLocal(TransformPass):
 
     def apply(self, game: frog_ast.Game, ctx: PipelineContext) -> frog_ast.Game:
         return _counter_guarded_field_to_local(game)
+
+
+# ---------------------------------------------------------------------------
+# Counter-guarded fresh field reuse
+# ---------------------------------------------------------------------------
+
+_FRESH_REUSE = "Counter Guarded Fresh Field Reuse"
+
+
+def _written_names(game: frog_ast.Game) -> set[str]:
+    """Base names of every write target in the game's methods."""
+    names: set[str] = set()
+
+    def _collect(node: frog_ast.ASTNode) -> bool:
+        if isinstance(
+            node, (frog_ast.Assignment, frog_ast.Sample, frog_ast.UniqueSample)
+        ):
+            base = lvalue_base_name(node.var)
+            if base is not None:
+                names.add(base)
+        return False
+
+    for method in game.methods:
+        SearchVisitor(_collect).visit(method.block)
+    return names
+
+
+def _is_fresh_draw(stmt: frog_ast.Statement, field: frog_ast.Field) -> bool:
+    """``f <- T;`` for the field *f* of type *T*: a uniform draw of the whole
+    field from its own declared type."""
+    return (
+        isinstance(stmt, frog_ast.Sample)
+        and stmt.the_type is None
+        and isinstance(stmt.var, frog_ast.Variable)
+        and stmt.var.name == field.name
+        and stmt.sampled_from == field.type
+    )
+
+
+def _ends_with_fresh_draw(
+    statements: list[frog_ast.Statement], field: frog_ast.Field
+) -> bool:
+    """True if every completing run of *statements* ends with *field* drawn
+    uniformly and not mentioned since: the last statement that mentions the
+    field is a top-level ``f <- T;``, and no earlier statement may return."""
+    last = None
+    for idx, stmt in enumerate(statements):
+        if _references_name(stmt, field.name):
+            last = idx
+    return (
+        last is not None
+        and _is_fresh_draw(statements[last], field)
+        and not may_return_before(statements, last)
+    )
+
+
+def _whole_write_count(node: frog_ast.ASTNode, name: str) -> int:
+    """Occurrences of *name* as the whole target of a write (``name = e;``,
+    ``name <- T;``)."""
+    count = [0]
+
+    def _p(n: frog_ast.ASTNode) -> bool:
+        if (
+            isinstance(n, (frog_ast.Assignment, frog_ast.Sample, frog_ast.UniqueSample))
+            and isinstance(n.var, frog_ast.Variable)
+            and n.var.name == name
+        ):
+            count[0] += 1
+        return False
+
+    SearchVisitor(_p).visit(node)
+    return count[0]
+
+
+def _reads_name(nodes: list[frog_ast.ASTNode], name: str) -> bool:
+    """True if some node mentions *name* other than as a whole write target."""
+    return any(
+        _count_name_references(node, name) > _whole_write_count(node, name)
+        for node in nodes
+    )
+
+
+def _has_call(node: frog_ast.ASTNode) -> bool:
+    return (
+        SearchVisitor(lambda n: isinstance(n, frog_ast.FuncCall)).visit(node)
+        is not None
+    )
+
+
+def _reusable_type(the_type: frog_ast.Type, written: set[str]) -> bool:
+    """A field type whose values the pass may hand from a draw of the field
+    to a local: no name in it is ever written (each draw is from the same
+    set), and it is not a function, map, set or optional type."""
+    if _collect_type_parameter_names(the_type) & written:
+        return False
+    excluded = (
+        frog_ast.FunctionType,
+        frog_ast.MapType,
+        frog_ast.SetType,
+        frog_ast.OptionalType,
+    )
+    return SearchVisitor(lambda n: isinstance(n, excluded)).visit(the_type) is None
+
+
+def _counter_arm_guards(
+    oracle: frog_ast.Method, counter_fields: set[str]
+) -> Optional[tuple[str, frog_ast.Expression, frog_ast.IfStatement]]:
+    """Match ``c = c + 1; if (c < h) {A} else if (c == h) {B} ...`` as the
+    first two statements of *oracle*; return ``(c, h, the if)``."""
+    statements = oracle.block.statements
+    if len(statements) < 2:
+        return None
+    counter = _has_counter_increment(frog_ast.Block([statements[0]]), counter_fields)
+    if_stmt = statements[1]
+    if counter is None or not isinstance(if_stmt, frog_ast.IfStatement):
+        return None
+    if len(if_stmt.conditions) < 2:
+        return None
+    first, second = if_stmt.conditions[0], if_stmt.conditions[1]
+    if not (
+        isinstance(first, frog_ast.BinaryOperation)
+        and first.operator is frog_ast.BinaryOperators.LT
+        and first.left_expression == frog_ast.Variable(counter)
+    ):
+        return None
+    bound = first.right_expression
+    if not (
+        isinstance(second, frog_ast.BinaryOperation)
+        and second.operator is frog_ast.BinaryOperators.EQUALS
+        and (
+            (
+                second.left_expression == frog_ast.Variable(counter)
+                and second.right_expression == bound
+            )
+            or (
+                second.right_expression == frog_ast.Variable(counter)
+                and second.left_expression == bound
+            )
+        )
+    ):
+        return None
+    return counter, bound, if_stmt
+
+
+def _reuse_candidates(
+    arm: frog_ast.Block, fields: list[frog_ast.Field]
+) -> list[tuple[int, frog_ast.Field]]:
+    """Top-level draws ``T v <- T;`` in *arm* that seed a field ``f`` of type
+    ``T``: no statement before the draw mentions ``f``, the first statement
+    after it that mentions ``f`` is ``f = e;`` with ``e`` reading ``v`` and
+    not ``f``, and no statement in between may return."""
+    candidates: list[tuple[int, frog_ast.Field]] = []
+    statements = arm.statements
+    for j, stmt in enumerate(statements):
+        if not (
+            isinstance(stmt, frog_ast.Sample)
+            and stmt.the_type is not None
+            and isinstance(stmt.var, frog_ast.Variable)
+            and stmt.sampled_from == stmt.the_type
+        ):
+            continue
+        local = stmt.var.name
+        for field in fields:
+            if field.type != stmt.the_type or field.name == local:
+                continue
+            if any(_references_name(s, field.name) for s in statements[:j]):
+                continue
+            later = [
+                k
+                for k in range(j + 1, len(statements))
+                if _references_name(statements[k], field.name)
+            ]
+            if not later:
+                continue
+            write = statements[later[0]]
+            if not (
+                isinstance(write, frog_ast.Assignment)
+                and write.the_type is None
+                and write.var == frog_ast.Variable(field.name)
+                and _references_name(write.value, local)
+                and not _references_name(write.value, field.name)
+            ):
+                continue
+            if may_return_before(statements[j + 1 :], later[0] - j - 1):
+                continue
+            candidates.append((j, field))
+    return candidates
+
+
+def _counter_is_monotone(
+    game: frog_ast.Game, oracle: frog_ast.Method, counter: str
+) -> Optional[str]:
+    """Why the counter's value in *oracle* may not count its calls, or None.
+
+    Initialize must set it to 0 once (at top level, before any return),
+    *oracle* must write it only by the increment, and no other method may
+    write it or bind its name."""
+    init = game.get_method("Initialize")
+    if _count_assignments_recursive(init.block, counter) != 1:
+        return f"Initialize writes the counter '{counter}' more than once"
+    zero = next(
+        idx
+        for idx, stmt in enumerate(init.block.statements)
+        if isinstance(stmt, frog_ast.Assignment)
+        and stmt.var == frog_ast.Variable(counter)
+    )
+    if may_return_before(init.block.statements, zero):
+        return f"Initialize may return before setting '{counter}' to 0"
+    if _count_assignments_recursive(oracle.block, counter) != 1:
+        return f"'{oracle.signature.name}' writes the counter '{counter}' again"
+    if _method_binds_name(init, counter) or _method_binds_name(oracle, counter):
+        return f"a method binds the counter's name '{counter}'"
+    for method in game.methods:
+        name = method.signature.name
+        if name in ("Initialize", oracle.signature.name):
+            continue
+        if _is_written_in_recursive(method.block, counter):
+            return f"'{name}' writes the counter '{counter}'"
+    return None
+
+
+def _bound_is_constant(
+    game: frog_ast.Game,
+    oracle: frog_ast.Method,
+    counter: str,
+    bound: frog_ast.Expression,
+    ctx: PipelineContext,
+) -> Optional[str]:
+    """Why the guard bound ``h`` may differ between calls or not be an
+    ``Int``, or None."""
+    names = referenced_variable_names(bound)
+    params = {p.name for p in oracle.signature.parameters}
+    if _has_call(bound):
+        return f"the guard bound '{bound}' makes a call"
+    if names & (_written_names(game) | params | {counter}):
+        return f"the guard bound '{bound}' may change between calls"
+    # Instantiation usually replaces the game's parameters; a game that
+    # still has them declares their types too (beneath its own names).
+    param_map = NameTypeMap()
+    for param in game.parameters:
+        param_map.set(param.name, param.type)
+    type_map = with_proof_let_types(
+        param_map + build_method_type_map(game, oracle), ctx.proof_let_types
+    )
+    if not isinstance(
+        expression_type(bound, type_map, ctx.proof_namespace), frog_ast.IntType
+    ):
+        return f"the guard bound '{bound}' is not known to be an Int"
+    return None
+
+
+def _field_not_fresh(
+    game: frog_ast.Game,
+    oracle: frog_ast.Method,
+    if_stmt: frog_ast.IfStatement,
+    field: frog_ast.Field,
+) -> Optional[str]:
+    """Why *field* may not hold an unread uniform draw when the second arm
+    of *if_stmt* starts, or None."""
+    name = field.name
+    init = game.get_method("Initialize")
+    if not _reusable_type(field.type, _written_names(game)):
+        return (
+            f"'{name}' has a type whose draws may differ between calls, or "
+            "a function, map, set or optional type"
+        )
+    if _method_binds_name(init, name) or _method_binds_name(oracle, name):
+        return f"a method binds the field's name '{name}'"
+    for method in game.methods:
+        if method.signature.name in ("Initialize", oracle.signature.name):
+            continue
+        if _references_name(method, name):
+            return (
+                f"method '{method.signature.name}' mentions '{name}', so it "
+                "may read or change the field between the draw and its use"
+            )
+    if not _ends_with_fresh_draw(list(init.block.statements), field):
+        return (
+            f"Initialize does not end with '{name}' freshly drawn: the last "
+            f"statement mentioning it must be '{name} <- {field.type};' "
+            "at top level"
+        )
+    if not _ends_with_fresh_draw(list(if_stmt.blocks[0].statements), field):
+        return (
+            f"the first branch does not end every run with '{name}' freshly "
+            f"drawn: its last statement mentioning it must be "
+            f"'{name} <- {field.type};' at top level, with no return before"
+        )
+    if any(_references_name(s, name) for s in oracle.block.statements[2:]):
+        return f"a statement after the if mentions '{name}'"
+    return None
+
+
+def _counter_guarded_fresh_field_reuse(
+    game: frog_ast.Game, ctx: PipelineContext
+) -> frog_ast.Game:
+    """Let a chain step at ``count == h`` start from the field it overwrites.
+
+    In an oracle that begins ``c = c + 1; if (c < h) {A} else if (c == h)
+    {B} ...``, with ``c`` set to 0 once in Initialize and written nowhere
+    else, and ``h`` an ``Int`` that cannot change, the call that takes B
+    follows Initialize (when ``h`` is 1) or a call that took A (with count
+    ``h - 1``). If Initialize and A both end with ``f <- T;`` and mention
+    ``f`` no more, and no other method or later statement mentions ``f``,
+    then ``f`` holds a uniform value nothing has read when B starts. A draw
+    ``T v <- T;`` in B, followed by ``f = e;`` (``e`` reading ``v``) before
+    any other mention of ``f`` or any return, may then become ``T v = f;``:
+    the old value of ``f`` is read nowhere else, so it is a uniform value
+    independent of everything the adversary sees, just like a fresh draw.
+
+    The rewrite fires only when ``f`` is read outside B (otherwise ``f`` is
+    dead and other passes remove it) and when ``f``'s new value reads ``v``,
+    so equivalent games with uniform branches keep their local draws.
+    """
+    if not game.has_method("Initialize"):
+        return game
+    counter_fields = _find_counter_fields(game)
+    if not counter_fields:
+        return game
+    for oracle in game.methods:
+        if oracle.signature.name == "Initialize":
+            continue
+        matched = _counter_arm_guards(oracle, counter_fields)
+        if matched is None:
+            continue
+        counter, bound, if_stmt = matched
+        fields = [f for f in game.fields if f.name != counter]
+        candidates = _reuse_candidates(if_stmt.blocks[1], fields)
+        if not candidates:
+            continue
+        reason = _counter_is_monotone(game, oracle, counter) or _bound_is_constant(
+            game, oracle, counter, bound, ctx
+        )
+        outside_second_branch: list[frog_ast.ASTNode] = [
+            *if_stmt.conditions,
+            if_stmt.blocks[0],
+            *if_stmt.blocks[2:],
+            *oracle.block.statements[2:],
+        ]
+        for j, field in candidates:
+            why = reason or _field_not_fresh(game, oracle, if_stmt, field)
+            if why is not None:
+                ctx.near_misses.append(
+                    NearMiss(
+                        transform_name=_FRESH_REUSE,
+                        reason=(
+                            f"The draw in the '{counter} == {bound}' branch was "
+                            f"not replaced by the field '{field.name}': {why}"
+                        ),
+                        location=None,
+                        suggestion=None,
+                        variable=field.name,
+                        method=oracle.signature.name,
+                    )
+                )
+                continue
+            if not _reads_name(outside_second_branch, field.name):
+                # The field is dead (only written): reading it would keep it.
+                continue
+            new_game = copy.deepcopy(game)
+            new_oracle = new_game.get_method(oracle.signature.name)
+            new_if = new_oracle.block.statements[1]
+            assert isinstance(new_if, frog_ast.IfStatement)
+            arm = list(new_if.blocks[1].statements)
+            draw = arm[j]
+            assert isinstance(draw, frog_ast.Sample)
+            arm[j] = frog_ast.Assignment(
+                draw.the_type, draw.var, frog_ast.Variable(field.name)
+            )
+            new_if.blocks[1] = frog_ast.Block(arm)
+            return new_game
+    return game
+
+
+class CounterGuardedFreshFieldReuse(TransformPass):
+    """Let a counter-guarded chain step start from the fresh field it
+    overwrites (see :func:`_counter_guarded_fresh_field_reuse`)."""
+
+    name = _FRESH_REUSE
+
+    def apply(self, game: frog_ast.Game, ctx: PipelineContext) -> frog_ast.Game:
+        return _counter_guarded_fresh_field_reuse(game, ctx)
 
 
 class SinkUniformSampleTransformer(BlockTransformer):

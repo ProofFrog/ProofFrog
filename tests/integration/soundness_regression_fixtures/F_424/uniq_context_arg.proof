@@ -1,0 +1,14 @@
+import 'T.primitive';
+import 'UniqGrow.game';
+
+proof:
+
+let:
+    T TT = T();
+
+theorem:
+    UniqGrow(TT);
+
+games:
+    UniqGrow(TT).Left against UniqGrow(TT).Adversary;
+    UniqGrow(TT).Right against UniqGrow(TT).Adversary;

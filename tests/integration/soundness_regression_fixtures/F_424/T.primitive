@@ -1,0 +1,3 @@
+Primitive T() {
+    deterministic injective BitString<8> Eval(Set<BitString<8>> K, BitString<8> x);
+}

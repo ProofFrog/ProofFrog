@@ -1,0 +1,14 @@
+import 'T.primitive';
+import 'UniqInit.game';
+
+proof:
+
+let:
+    T TT = T();
+
+theorem:
+    UniqInit(TT);
+
+games:
+    UniqInit(TT).Left against UniqInit(TT).Adversary;
+    UniqInit(TT).Right against UniqInit(TT).Adversary;

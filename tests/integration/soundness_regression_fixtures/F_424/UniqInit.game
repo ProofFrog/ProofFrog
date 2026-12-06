@@ -1,0 +1,43 @@
+// Positive control for F-424: the same insertion into K made in Initialize
+// leaves K fixed from then on, so re-keying M by Eval(K, a) is exact.
+import 'T.primitive';
+
+Game Left(T TT) {
+    Set<BitString<8>> K;
+    Map<BitString<8>, BitString<16>> M;
+    Void Initialize() {
+        BitString<8> r <-uniq[K] BitString<8>;
+    }
+    Void Store(BitString<8> a, BitString<16> s) {
+        M[a] = s;
+    }
+    BitString<16>? Scan(BitString<8> y) {
+        for ([BitString<8>, BitString<16>] e in M.entries) {
+            if (TT.Eval(K, e[0]) == y) {
+                return e[1];
+            }
+        }
+        return None;
+    }
+}
+
+Game Right(T TT) {
+    Set<BitString<8>> K;
+    Map<BitString<8>, BitString<16>> M;
+    Void Initialize() {
+        BitString<8> r <-uniq[K] BitString<8>;
+    }
+    Void Store(BitString<8> a, BitString<16> s) {
+        M[TT.Eval(K, a)] = s;
+    }
+    BitString<16>? Scan(BitString<8> y) {
+        for ([BitString<8>, BitString<16>] e in M.entries) {
+            if (e[0] == y) {
+                return e[1];
+            }
+        }
+        return None;
+    }
+}
+
+export as UniqInit;

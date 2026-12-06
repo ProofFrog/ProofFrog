@@ -219,3 +219,63 @@ def test_is_known_nonzero_rekey_resamples_blocks_reindex() -> None:
         }
         """)
     assert not is_known_nonzero("k", game)
+
+
+_SET_CONTEXT_PRIM = """
+Primitive T() {
+    deterministic injective BitString<8> Eval(Set<BitString<8>> K, BitString<8> x);
+}
+"""
+
+
+def _set_context_game(initialize: str, grow: str) -> frog_ast.Game:
+    """A raw-keyed map scanned through ``TT.Eval(K, .)``, K a Set field."""
+    return frog_parser.parse_game(f"""
+        Game G(T TT) {{
+            Set<BitString<8>> K;
+            Map<BitString<8>, BitString<16>> M;
+            Void Initialize() {{
+                {initialize}
+            }}
+            Void Store(BitString<8> a, BitString<16> s) {{
+                M[a] = s;
+            }}
+            Void Grow() {{
+                {grow}
+            }}
+            BitString<16>? Scan(BitString<8> y) {{
+                for ([BitString<8>, BitString<16>] e in M.entries) {{
+                    if (TT.Eval(K, e[0]) == y) {{
+                        return e[1];
+                    }}
+                }}
+                return None;
+            }}
+        }}
+        """)
+
+
+def test_context_arg_uniq_draw_blocks_reindex() -> None:
+    """F-424: ``r <-uniq[K] T;`` inserts r into the context argument K, so K
+    changes between Store and Scan. Re-keying M by ``TT.Eval(K, a)`` at Store
+    time would then answer Scan with the K of Store time. Distinguisher:
+    Store(a, s); Grow(); Scan(Eval({}, a)) returns s re-keyed and None in the
+    original (Eval is injective, so Eval({r}, a) != Eval({}, a))."""
+    prim = frog_parser.parse_string(_SET_CONTEXT_PRIM, frog_ast.FileType.PRIMITIVE)
+    game = _set_context_game("", "BitString<8> r <-uniq[K] BitString<8>;")
+    ctx = _ctx({"T": prim, "TT": prim})
+    result = MapKeyReindex().apply(game, ctx)
+    assert result == game, "a <-uniq[K] insertion into a context arg must block (F-424)"
+    assert any(
+        "context arg is mutated outside Initialize (context arg 'K')" in nm.reason
+        for nm in ctx.near_misses
+    )
+
+
+def test_context_arg_uniq_draw_in_initialize_allows_reindex() -> None:
+    """Positive control for F-424: the same insertion in Initialize leaves K
+    fixed from then on, so the re-keying is exact and still fires."""
+    prim = frog_parser.parse_string(_SET_CONTEXT_PRIM, frog_ast.FileType.PRIMITIVE)
+    game = _set_context_game("BitString<8> r <-uniq[K] BitString<8>;", "")
+    result = MapKeyReindex().apply(game, _ctx({"T": prim, "TT": prim}))
+    assert result != game

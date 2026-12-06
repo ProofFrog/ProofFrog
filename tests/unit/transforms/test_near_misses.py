@@ -1497,6 +1497,34 @@ def test_map_key_reindex_near_miss_non_injective():
     assert any("injective" in nm.reason for nm in misses)
 
 
+
+def test_map_key_reindex_near_miss_context_arg_uniq_insertion():
+    """F-424: a <-uniq[K] draw outside Initialize writes the context arg K."""
+    prim_src = """
+    Primitive T() {
+        deterministic injective BitString<8> Eval(Set<BitString<8>> K, BitString<8> x);
+    }
+    """
+    game_src = """
+    Game G(T TT) {
+        Set<BitString<8>> K;
+        Map<BitString<8>, BitString<16>> M;
+        Void Store(BitString<8> a, BitString<16> s) { M[a] = s; }
+        Void Grow() { BitString<8> r <-uniq[K] BitString<8>; }
+        BitString<16>? Scan(BitString<8> y) {
+            for ([BitString<8>, BitString<16>] e in M.entries) {
+                if (TT.Eval(K, e[0]) == y) { return e[1]; }
+            }
+            return None;
+        }
+    }
+    """
+    ctx = _ctx_for_map_reindex(prim_src)
+    game = frog_parser.parse_game(game_src)
+    assert MapKeyReindex().apply(game, ctx) == game
+    misses = [nm for nm in ctx.near_misses if nm.transform_name == "Map Key Reindex"]
+    assert any("context arg is mutated outside Initialize" in nm.reason for nm in misses)
+
 def test_map_key_reindex_near_miss_non_deterministic():
     prim_src = """
     Primitive T(Set I, Set Y) {

@@ -777,6 +777,10 @@ CASES = [
     ("F-420", "control_move.proof", "accept", "MergeBareDeclaration",
      "positive control: the declaration above the if and at the start of "
      "its only branch, with no write in between, are identified"),
+    ("F-424", "uniq_context_arg.proof", "reject", "MapKeyReindex",
+     "a <-uniq[K] insertion into a context argument K was not a write of K"),
+    ("F-424", "uniq_in_initialize_control.proof", "accept", "MapKeyReindex",
+     "positive control: the same insertion in Initialize, K fixed afterwards"),
     ("MEMBER-READ-IF-CONDITION-ALIAS", "stale_definition.proof", "reject",
      "IfConditionAliasSubstitution",
      "a field read only via M.keys escaped the Initialize-only check"),

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .. import frog_ast
-from ..visitors import SearchVisitor, lvalue_base_name
+from ..visitors import SearchVisitor, reassigns_or_rebinds
 from ._base import PipelineContext, _lookup_primitive_method
 from ._requirements import is_known_nonzero
 
@@ -247,28 +247,12 @@ class _PrimCallShape(WrapperShape):
         for method in game.methods:
             if method.signature.name == "Initialize":
                 continue
-            bad: Optional[tuple[str, str]] = None
-
-            def _visit(n: frog_ast.ASTNode) -> bool:
-                nonlocal bad
-                if bad is not None:
-                    return False
-                if isinstance(
-                    n,
-                    (frog_ast.Assignment, frog_ast.Sample, frog_ast.UniqueSample),
-                ):
-                    # Peel element/slice/field accesses so an element write
-                    # (`sk[0] = v`) or field write to a context arg counts as a
-                    # mutation -- a bare-Variable target check missed those
-                    # (F-135).
-                    base = lvalue_base_name(n.var)
-                    if base is not None and base in context_names:
-                        bad = (base, "context arg is mutated outside Initialize")
-                return False
-
-            SearchVisitor(_visit).visit(method)
-            if bad is not None:
-                return bad
+            for name in sorted(context_names):
+                # Every write counts: an element write (`sk[0] = v`, F-135),
+                # an insertion `x <-uniq[K] T;` into the set K (F-424), a
+                # tuple write, and a rebinding that shadows the field.
+                if reassigns_or_rebinds({name}, method):
+                    return (name, "context arg is mutated outside Initialize")
         return None
 
 

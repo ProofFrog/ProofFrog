@@ -1,0 +1,12 @@
+import 'FieldRead.game';
+
+proof:
+
+let:
+
+theorem:
+    FieldRead();
+
+games:
+    FieldRead().Calls against FieldRead().Adversary;
+    FieldRead().Copy against FieldRead().Adversary;

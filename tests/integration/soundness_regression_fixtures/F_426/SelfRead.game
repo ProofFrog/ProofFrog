@@ -1,0 +1,28 @@
+// F-426: Get reads the field c through the game's own name. Read as the
+// field, `a == Calls.c` after `c = c + 1` is always false, while Const
+// returns true. The engine read `Calls.c` as one fixed value and folded the
+// comparison to true, so the proof below verified.
+Game Calls() {
+    Int c;
+    Void Initialize() {
+        c = 0;
+    }
+    Bool Get() {
+        Int a = Calls.c;
+        c = c + 1;
+        return a == Calls.c;
+    }
+}
+
+Game Const() {
+    Int c;
+    Void Initialize() {
+        c = 0;
+    }
+    Bool Get() {
+        c = c + 1;
+        return true;
+    }
+}
+
+export as SelfRead;

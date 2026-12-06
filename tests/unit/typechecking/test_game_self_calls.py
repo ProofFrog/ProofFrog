@@ -1,10 +1,16 @@
-"""A game or reduction may not call a game's methods, its own included.
+"""A game or reduction may not call a game's methods, its own included, nor
+read a field through a game's name.
 
 The engine resolves no such call: it treated ``G.Inc()`` inside ``G`` as a
 side-effect-free opaque call and dropped it, so a game whose oracle raised a
 counter through its own ``Inc`` was proved equal to one that did not. The
 type checker rejects the call. Calls of primitive and scheme methods, a
 scheme's ``this.`` calls, and a reduction's ``challenger.`` calls are allowed.
+
+Likewise the engine read ``G.c`` inside ``G`` as one fixed value, not as the
+field ``c`` (F-426): ``Int a = G.c; c = c + 1; return a == G.c;`` became
+``return true;``, although read as the field it is always false. The type
+checker rejects the read; the field's bare name ``c`` is the way to read it.
 """
 
 from pathlib import Path
@@ -280,6 +286,60 @@ class TestGameCallsRejected:
             capsys,
             "Game 'Mid' may not call method 'Inc' of game 'Counter().Left'",
         )
+
+
+class TestGameFieldReadsRejected:
+    """F-426: a field read through a game's name, its own included."""
+
+    def test_game_reading_its_own_field(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = _write_counter(tmp_path, left_get="Int d = Left.c;")
+        _rejects(
+            path,
+            capsys,
+            "Game 'Left' may not read its own field 'c' as 'Left.c'",
+        )
+
+    def test_game_reading_its_own_field_in_a_condition(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = _write_counter(tmp_path, left_get="if (Left.c == 0) { c = 1; }")
+        _rejects(path, capsys, "Game 'Left' may not read its own field 'c'")
+
+    def test_game_reading_its_own_field_in_a_field_initializer(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "Counter.game"
+        path.write_text(
+            _COUNTER_GAMES.replace("LEFT_GET", "")
+            .replace("RIGHT_GET", "")
+            .replace(
+                "Game Left() {\n    Int c;",
+                "Game Left() {\n    Int c;\n    Int e = Left.c;",
+            )
+        )
+        _rejects(path, capsys, "Game 'Left' may not read its own field 'c'")
+
+    def test_intermediate_game_reading_its_own_field(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = _write_proof(tmp_path, mid_get="Int d = Mid.c;")
+        _rejects(path, capsys, "Game 'Mid' may not read its own field 'c' as 'Mid.c'")
+
+    def test_reduction_reading_its_own_field(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = _write_proof(tmp_path, r_get="Int d = R.c;")
+        _rejects(path, capsys, "Reduction 'R' may not read its own field 'c' as 'R.c'")
+
+    def test_intermediate_game_reading_a_reduction_field(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = _write_proof(
+            tmp_path, r_get="", mid_get="Int d = R.c;", reduction_first=True
+        )
+        _rejects(path, capsys, "Game 'Mid' may not read field 'c' of reduction 'R'")
 
 
 class TestAllowedCalls:

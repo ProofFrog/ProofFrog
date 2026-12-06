@@ -43,7 +43,8 @@ Location, eviction and key: `docs/engine-internals.md`.
 
 ## CI Checks (must pass before committing)
 
-These checks run on every push and PR to `main`.
+These checks run on every push and PR to `main`, and on each merge-queue entry.
+PRs land through the merge queue ("Merge when ready"), which tests each PR on top of `main` and the PRs queued ahead of it; the checks below are required.
 Always run `make lint` locally first.
 
 - `black --check proof_frog` — enforces formatting (Python 3.10 compatible style)

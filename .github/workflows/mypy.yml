@@ -9,9 +9,11 @@ on:
     branches:
       - main
       - dev
+  # Run when a PR is queued in the merge queue, on the queue's merge commit.
+  merge_group:
 
 jobs:
-  build:
+  mypy:
     runs-on: ubuntu-latest
     strategy:
       matrix:

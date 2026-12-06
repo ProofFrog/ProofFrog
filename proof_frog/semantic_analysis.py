@@ -941,6 +941,43 @@ class NameResolutionVisitor(VariableTypeVisitor):
             hint=hint,
         )
 
+    def _check_game_field_read(self, field_access: frog_ast.FieldAccess) -> None:
+        # A game or reduction may not read a field through a game's name,
+        # its own included (`G.c` inside G). The engine read `G.c` as one
+        # fixed value rather than as the field `c`, so `a == G.c` after a
+        # write to `c` was folded to true (F-426).
+        if self.enclosing_game is None:
+            return
+        target = field_access.the_object
+        target_kind = self._denoted_game(target)
+        if target_kind is None:
+            return
+        enclosing = self.enclosing_game
+        kind = "Reduction" if isinstance(enclosing, frog_ast.Reduction) else "Game"
+        if isinstance(target, (frog_ast.Variable, frog_ast.ParameterizedGame)):
+            target_name = target.name
+            own = target_name == enclosing.name
+        else:
+            target_name, own = str(target), False
+        if own:
+            print_error(
+                field_access,
+                f"{kind} '{enclosing.name}' may not read its own field "
+                f"'{field_access.name}' as '{field_access}'",
+                self.file_name,
+                hint=f"read the field by its name alone: '{field_access.name}'",
+            )
+        print_error(
+            field_access,
+            f"{kind} '{enclosing.name}' may not read field '{field_access.name}' "
+            f"of {target_kind} '{target_name}'",
+            self.file_name,
+            hint=(
+                "a game or reduction may read the members of primitives and "
+                "schemes, not the fields of a game"
+            ),
+        )
+
     def _check_assignment_target(
         self, statement: frog_ast.Statement, target: frog_ast.Expression
     ) -> None:
@@ -1131,6 +1168,7 @@ class NameResolutionVisitor(VariableTypeVisitor):
                 self.file_name,
             )
             return
+        self._check_game_field_read(field_access)
         if isinstance(field_access.the_object, frog_ast.ConcreteGame):
             name = field_access.the_object.game.name
         else:

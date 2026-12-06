@@ -781,6 +781,10 @@ CASES = [
      "a <-uniq[K] insertion into a context argument K was not a write of K"),
     ("F-424", "uniq_in_initialize_control.proof", "accept", "MapKeyReindex",
      "positive control: the same insertion in Initialize, K fixed afterwards"),
+    ("F-426", "own_field_read.proof", "type_error", "type checker",
+     "a game's read of its own field as G.c was one fixed value, not the field"),
+    ("F-426", "field_read_control.proof", "accept", "type checker",
+     "positive control: a field read by its bare name still verifies"),
     ("MEMBER-READ-IF-CONDITION-ALIAS", "stale_definition.proof", "reject",
      "IfConditionAliasSubstitution",
      "a field read only via M.keys escaped the Initialize-only check"),
@@ -1299,6 +1303,10 @@ TYPE_ERROR = {
     ("F-407", "void_return_control.proof"): (
         "VRC.game:8:8: error: Method Test has return type Void but contains a"
         " return statement: a Void method has no return"
+    ),
+    ("F-426", "own_field_read.proof"): (
+        "SelfRead.game:11:16: error: Game 'Calls' may not read its own field"
+        " 'c' as 'Calls.c'"
     ),
 }
 

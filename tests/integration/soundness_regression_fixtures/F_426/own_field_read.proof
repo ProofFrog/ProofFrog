@@ -1,0 +1,12 @@
+import 'SelfRead.game';
+
+proof:
+
+let:
+
+theorem:
+    SelfRead();
+
+games:
+    SelfRead().Calls against SelfRead().Adversary;
+    SelfRead().Const against SelfRead().Adversary;

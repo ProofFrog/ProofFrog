@@ -1,0 +1,28 @@
+// Positive control for F-426: a field read by its bare name still type
+// checks and verifies. Both oracles return the counter's old value and raise
+// it by one; they differ only in the local's name.
+Game Calls() {
+    Int c;
+    Void Initialize() {
+        c = 0;
+    }
+    Int Get() {
+        Int a = c;
+        c = c + 1;
+        return a;
+    }
+}
+
+Game Copy() {
+    Int c;
+    Void Initialize() {
+        c = 0;
+    }
+    Int Get() {
+        Int old = c;
+        c = c + 1;
+        return old;
+    }
+}
+
+export as FieldRead;

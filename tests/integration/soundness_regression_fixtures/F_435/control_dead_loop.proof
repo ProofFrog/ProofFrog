@@ -1,0 +1,38 @@
+// F-435 positive control: the dead loop counts 0, the live query once, so
+// the bound is count_Eq / card(S), as claimed.
+
+import 'Guess.game';
+import 'Guess2.game';
+
+Reduction R(Set S) compose Guess(S) against Guess2(S).Adversary {
+    Void Initialize() {
+        challenger.Initialize();
+    }
+
+    Bool Eq(S c) {
+        for (Int i = 2 to 0) {
+            Bool z = challenger.Eq(c);
+        }
+        return challenger.Eq(c);
+    }
+}
+
+proof:
+
+let:
+    Set S;
+
+assume:
+    Guess(S);
+
+theorem:
+    Guess2(S);
+
+bound:
+    count_Eq / |S|;
+
+games:
+    Guess2(S).Real against Guess2(S).Adversary;
+    Guess(S).Real compose R(S) against Guess2(S).Adversary;
+    Guess(S).Ideal compose R(S) against Guess2(S).Adversary;
+    Guess2(S).Ideal against Guess2(S).Adversary;

@@ -1,0 +1,26 @@
+// The guessing pair again, with no declared bound: proved from Guess.
+
+Game Real(Set S) {
+    S target;
+
+    Void Initialize() {
+        target <- S;
+    }
+
+    Bool Eq(S c) {
+        return c == target;
+    }
+}
+
+Game Ideal(Set S) {
+    Void Initialize() {
+    }
+
+    Bool Eq(S c) {
+        return false;
+    }
+}
+
+
+
+export as Guess2;

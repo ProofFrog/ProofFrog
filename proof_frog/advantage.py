@@ -357,37 +357,59 @@ def _challenger_oracle(node: frog_ast.ASTNode) -> Optional[str]:
 
 
 def _count_calls_in_statements(
-    statements: Sequence[frog_ast.Statement], oracle: str
+    statements: Sequence[frog_ast.Statement],
+    oracle: str,
+    fixed_names: frozenset[str],
 ) -> sympy.Expr:
     """Count ``challenger.<oracle>`` invocations across straight-line/loop code.
 
-    A ``for`` loop multiplies its body's count by the loop's (upper-bounded)
-    trip count (plus any calls in its header); an ``if``/``else`` counts every
-    condition once and sums its branches (a sound upper bound, since at most
-    one branch runs); ordinary statements contribute one per syntactic call
-    site. Raises :class:`_UnconvertibleBound` if a construct's multiplicity
-    cannot be bounded.
+    A numeric ``for`` loop multiplies its body's count by its trip count,
+    ``max(0, end - start)`` (the end is exclusive), plus any calls in its
+    header; an ``if``/``else`` counts every condition once and sums its
+    branches (a sound upper bound, since at most one branch runs); ordinary
+    statements contribute one per syntactic call site. A loop bound is read
+    as arithmetic over *fixed_names* (the reduction's parameters that
+    nothing in it writes or rebinds), each a nonnegative symbol; a bound
+    naming anything else (a local, a loop variable, a field) has no such
+    reading, so the count is unbounded (F-435). Raises
+    :class:`_UnconvertibleBound` if a construct's multiplicity cannot be
+    bounded.
     """
     total: sympy.Expr = sympy.Integer(0)
     for stmt in statements:
         if isinstance(stmt, frog_ast.NumericFor):
-            trips = (
-                _frog_arith_to_sympy(stmt.end)
-                - _frog_arith_to_sympy(stmt.start)
-                + sympy.Integer(1)
+            body = _count_calls_in_statements(
+                stmt.block.statements, oracle, fixed_names
             )
             total += sympy.Integer(_count_calls_in_expression(stmt.start, oracle))
             total += sympy.Integer(_count_calls_in_expression(stmt.end, oracle))
-            total += trips * _count_calls_in_statements(stmt.block.statements, oracle)
+            if body == 0:
+                continue
+            for bound in (stmt.start, stmt.end):
+                unfixed = visitors.referenced_variable_names(bound) - fixed_names
+                if unfixed:
+                    raise _UnconvertibleBound(
+                        f"loop bound {bound} reads {', '.join(sorted(unfixed))},"
+                        " not a parameter of the reduction that stays fixed"
+                    )
+            trips = sympy.Max(
+                sympy.Integer(0),
+                _frog_arith_to_sympy(stmt.end) - _frog_arith_to_sympy(stmt.start),
+            )
+            total += trips * body
         elif isinstance(stmt, frog_ast.GenericFor):
             size = sympy.Symbol(f"|{stmt.over}|", positive=True)
             total += sympy.Integer(_count_calls_in_expression(stmt.over, oracle))
-            total += size * _count_calls_in_statements(stmt.block.statements, oracle)
+            total += size * _count_calls_in_statements(
+                stmt.block.statements, oracle, fixed_names
+            )
         elif isinstance(stmt, frog_ast.IfStatement):
             for condition in stmt.conditions:
                 total += sympy.Integer(_count_calls_in_expression(condition, oracle))
             for block in stmt.blocks:
-                total += _count_calls_in_statements(block.statements, oracle)
+                total += _count_calls_in_statements(
+                    block.statements, oracle, fixed_names
+                )
         else:
             total += sympy.Integer(_count_calls_in_expression(stmt, oracle))
     return total
@@ -416,9 +438,17 @@ def _derive_oracle_count(reduction: frog_ast.Reduction, oracle: str) -> sympy.Ex
     how many times that method calls ``oracle`` and sum. The result is an
     expression in the theorem game's per-oracle query counts.
     """
+    parameters = {param.name for param in reduction.parameters}
+    fixed_names = frozenset(
+        name
+        for name in parameters
+        if not visitors.reassigns_or_rebinds({name}, reduction)
+    )
     total: sympy.Expr = sympy.Integer(0)
     for method in reduction.methods:
-        per_call = _count_calls_in_statements(method.block.statements, oracle)
+        per_call = _count_calls_in_statements(
+            method.block.statements, oracle, fixed_names
+        )
         if per_call == 0:
             continue
         name = method.signature.name

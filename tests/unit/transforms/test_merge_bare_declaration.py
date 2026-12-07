@@ -28,6 +28,52 @@ def test_merges_declaration_with_its_assignment() -> None:
     assert after == ["Int w = a + 1;", "Int v = a + w;", "return v;"]
 
 
+def _draw_lines(body: str) -> tuple[list[str], list[str]]:
+    game = frog_parser.parse_game(
+        "Game T() {\n Set<BitString<8>> S;\n"
+        f" BitString<8> f(BitString<8> a, Bool b) {{\n{body}\n}}\n}}"
+    )
+    result = MergeBareDeclaration().apply(game, _ctx())
+    before = [str(s).strip() for s in game.methods[0].block.statements]
+    after = [str(s).strip() for s in result.methods[0].block.statements]
+    return before, after
+
+
+@pytest.mark.parametrize(
+    "draw, merged",
+    [
+        ("v <- BitString<8>;", "BitString<8> v <- BitString<8>;"),
+        (
+            "v <- BitString<8> \\ {a};",
+            "BitString<8> v <- BitString<8> \\ {a};",
+        ),
+        ("v <-uniq[S] BitString<8>;", "BitString<8> v <-uniq[S] BitString<8>;"),
+    ],
+)
+def test_merges_declaration_with_its_draw(draw: str, merged: str) -> None:
+    """A draw is the variable's first write as much as an assignment is: the
+    inliner leaves ``T v; ... v <- D;`` when the call sits in a typed draw
+    (F-437)."""
+    _, after = _draw_lines(f"BitString<8> v;\nBitString<8> w = a;\n{draw}\nreturn v + w;")
+    assert after == ["BitString<8> w = a;", merged, "return v + w;"]
+
+
+def test_merges_declaration_with_its_draw_in_a_branch() -> None:
+    _, after = _draw_lines(
+        "BitString<8> v;\nif (b) {\nv <- BitString<8>;\nreturn v;\n}\nreturn a;"
+    )
+    assert after == ["if (b) {\nBitString<8> v <- BitString<8>;\nreturn v;\n}", "return a;"]
+
+
+@pytest.mark.parametrize(
+    "draw",
+    ["v <- BitString<8> \\ {v};", "v <-uniq[{v}] BitString<8>;"],
+)
+def test_no_merge_when_the_draw_reads_the_default(draw: str) -> None:
+    before, after = _draw_lines(f"BitString<8> v;\n{draw}\nreturn v;")
+    assert after == before
+
+
 def test_no_merge_when_read_before_assignment() -> None:
     before, after = _lines("Int v;\nInt w = v + 1;\nv = a;\nreturn v + w;")
     assert after == before

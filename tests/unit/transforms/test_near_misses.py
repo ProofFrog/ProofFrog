@@ -5751,6 +5751,23 @@ def test_near_miss_merge_bare_declaration_value_reads_default() -> None:
     assert "reads the variable" in misses[0].reason
 
 
+def test_near_miss_merge_bare_declaration_draw_reads_default() -> None:
+    from proof_frog.transforms.inlining import MergeBareDeclaration
+
+    game = frog_parser.parse_game(
+        "Game T() {\n BitString<8> f(BitString<8> a) {\n"
+        "BitString<8> v;\nv <- BitString<8> \\ {v};\nreturn v;\n}\n}"
+    )
+    ctx = _make_ctx()
+    assert MergeBareDeclaration().apply(game, ctx) == game
+    misses = [
+        nm for nm in ctx.near_misses if nm.transform_name == "Merge Bare Declaration"
+    ]
+    assert len(misses) == 1
+    assert misses[0].variable == "v"
+    assert "reads the variable" in misses[0].reason
+
+
 def test_near_miss_merge_bare_declaration_mentioned_in_between() -> None:
     misses = _merge_bare_declaration_misses(
         "Int v;\nInt w = v + 1;\nv = a;\nreturn v + w;"
@@ -5789,8 +5806,10 @@ def test_near_miss_merge_bare_declaration_branch_reads_default() -> None:
         "Int v;\nif (b) {\nv = a;\n}\nreturn v;",
         # The branches are the first write; the later assignment an update.
         "Int v;\nif (b) {\nv = a;\n} else {\nv = 0;\n}\nv = v + 1;\nreturn v;",
-        # A draw is the first write.
-        "BitString<8> v;\nv <- BitString<8>;\nv = v + 0^8;\nreturn a;",
+        # The branches' draws are the first write; the later assignment an
+        # update. (A draw at the top level is merged, F-437.)
+        "BitString<8> v;\nif (b) {\nv <- BitString<8>;\n} else {\nv = 0^8;\n}\n"
+        "v = v + 0^8;\nreturn v;",
     ],
 )
 def test_no_near_miss_merge_bare_declaration_when_no_merge_was_close(

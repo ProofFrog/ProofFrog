@@ -1,0 +1,19 @@
+// The same as typed_sample.proof with a return nested in an inner if of the
+// callee, which F-436's normalization also turns into an if-tree.
+// Distinguisher: O(true) returns 0b1 on Left, 0b0 on Right.
+// Sound engine: Proof Failed! Unsound engine: Proof Succeeded!
+import 'P.primitive';
+import 'SN.scheme';
+import 'G.game';
+
+proof:
+
+let:
+    SN s = SN();
+
+theorem:
+    G(s);
+
+games:
+    G(s).Left against G(s).Adversary;
+    G(s).Right against G(s).Adversary;

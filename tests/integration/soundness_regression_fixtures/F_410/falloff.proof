@@ -1,0 +1,27 @@
+// Target: method inliner (visitors.InlineTransformer.transform_func_call), a
+// call that is the value of a return statement, `return T.F(b);`, in a
+// non-Void method, where the callee F has a path that falls off its end
+// (PickOne.F: `if (b) { return 1; }`, nothing after). The type checker asks a
+// non-Void method for some return statement, not for one on every path.
+// Hypothesis: as in F-407, the inliner replaces the call statement by the
+// callee's if-tree, keeping the leaf that does not return as it is, so the
+// caller's return is lost on that path: Left becomes
+// `if (!b) { if (b) { return 1; } } c = c + 1; return c;` and its Test(false)
+// makes the counter update it should skip.
+// Sound engine: Proof Failed! (the inliner refuses a callee that returns a
+// value but runs off its end on some path; ruling Q19 makes that a type
+// error). Test(false) then Get() returns 0 on Left and 1 on Right, under any
+// reading in which falling off F's end returns from F.
+// Unsound engine: Proof Succeeded!
+import 'Pick.primitive';
+import 'PickOne.scheme';
+import 'FO.game';
+proof:
+let:
+    PickOne T = PickOne();
+assume:
+theorem:
+    FO(T);
+games:
+    FO(T).Left against FO(T).Adversary;
+    FO(T).Right against FO(T).Adversary;

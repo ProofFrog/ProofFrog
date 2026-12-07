@@ -1,0 +1,13 @@
+import 'P.primitive';
+
+Scheme S() extends P {
+    Bool F(Bool a, Bool b) {
+        if (a) {
+            if (b) {
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+}

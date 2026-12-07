@@ -1,0 +1,18 @@
+import 'P.primitive';
+
+// E(c) is always {0b0}; F(c) is always {0b1}.
+Scheme S() extends P {
+    Set<BitString<1>> E(Bool c) {
+        if (c) {
+            return {0b0};
+        }
+        return {0b0};
+    }
+
+    Set<BitString<1>> F(Bool c) {
+        if (c) {
+            return {0b1};
+        }
+        return {0b1};
+    }
+}

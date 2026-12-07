@@ -1,0 +1,23 @@
+// Target: method inliner (visitors.InlineTransformer.transform_func_call).
+// The call is in a typed draw, BitString<1> v <- BitString<1> \ p.E(c);, and
+// E's early return makes its inlined body an if-tree. The inliner copied the
+// statement into each leaf with its type, so v was declared only inside the
+// branches; the return v; after the if read a name declared nowhere in scope,
+// and both sides canonicalized to return v;.
+// Distinguisher: O(true) returns 0b1 on Left, 0b0 on Right.
+// Sound engine: Proof Failed! Unsound engine: Proof Succeeded!
+import 'P.primitive';
+import 'S.scheme';
+import 'G.game';
+
+proof:
+
+let:
+    S s = S();
+
+theorem:
+    G(s);
+
+games:
+    G(s).Left against G(s).Adversary;
+    G(s).Right against G(s).Adversary;

@@ -1,0 +1,18 @@
+import 'P.primitive';
+
+// F(a, b) is a && b, so Left.O(true, true) returns false; Right.O always
+// returns true.
+Game Left(P p) {
+    Bool O(Bool a, Bool b) {
+        Bool r = p.F(a, b);
+        return !r;
+    }
+}
+
+Game Right(P p) {
+    Bool O(Bool a, Bool b) {
+        return true;
+    }
+}
+
+export as G;

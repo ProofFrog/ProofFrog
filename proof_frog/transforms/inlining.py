@@ -6725,6 +6725,10 @@ class MergeBareDeclaration(TransformPass):
     same program. Inlining a method with an early return leaves exactly this
     shape once all but one of the result variable's assignments have been
     removed, and the merged form is what the rest of the pipeline expects.
+    A draw ``v <- D;`` or ``v <-uniq[S] D;`` is a first write too, and is
+    merged the same way when ``D`` (and ``S``) do not read ``v``: the
+    inliner leaves ``T v; ... v <- D;`` when the call sits in a typed draw
+    (F-437).
 
     The assignment may also sit in one branch of a later ``if``:
     ``T v; ... if (c) { ... v = e; ... } ...`` becomes
@@ -6753,11 +6757,25 @@ class MergeBareDeclaration(TransformPass):
 
 
 def _is_plain_assignment_to(statement: frog_ast.Statement, name: str) -> bool:
+    """*statement* is an untyped assignment or draw whose target is *name*."""
     return (
-        isinstance(statement, frog_ast.Assignment)
+        isinstance(
+            statement, (frog_ast.Assignment, frog_ast.Sample, frog_ast.UniqueSample)
+        )
         and statement.the_type is None
         and statement.var == frog_ast.Variable(name)
     )
+
+
+def _written_value_parts(
+    statement: frog_ast.Assignment | frog_ast.Sample | frog_ast.UniqueSample,
+) -> list[frog_ast.ASTNode]:
+    """The parts of a write that are evaluated: what it stores or draws from."""
+    if isinstance(statement, frog_ast.Assignment):
+        return [statement.value]
+    if isinstance(statement, frog_ast.Sample):
+        return [statement.sampled_from]
+    return [statement.unique_set, statement.sampled_from]
 
 
 class _MergeBareDeclarationTransformer(BlockTransformer):
@@ -6817,19 +6835,22 @@ class _MergeBareDeclarationTransformer(BlockTransformer):
                 )
                 return None
             if _is_plain_assignment_to(candidate, name):
-                assert isinstance(candidate, frog_ast.Assignment)
-                if name in referenced_variable_names(candidate.value):
+                assert isinstance(
+                    candidate,
+                    (frog_ast.Assignment, frog_ast.Sample, frog_ast.UniqueSample),
+                )
+                if any(
+                    name in referenced_variable_names(part)
+                    for part in _written_value_parts(candidate)
+                ):
                     self._note_not_merged(
                         name,
-                        "the assigned value reads the variable, i.e. the "
-                        "declaration's default value",
+                        "the assigned value (or the drawn-from set) reads the "
+                        "variable, i.e. the declaration's default value",
                     )
                     return None
-                merged = frog_ast.Assignment(
-                    copy.deepcopy(the_type),
-                    frog_ast.Variable(name),
-                    candidate.value,
-                )
+                merged = copy.copy(candidate)
+                merged.the_type = copy.deepcopy(the_type)
                 return statements[:later] + [merged] + statements[later + 1 :]
             if name not in referenced_variable_names(candidate):
                 continue

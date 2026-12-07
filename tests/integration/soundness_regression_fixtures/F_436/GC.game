@@ -1,0 +1,20 @@
+import 'P.primitive';
+
+// F(a, b) is a && b, so both sides return !(a && b).
+Game Left(P p) {
+    Bool O(Bool a, Bool b) {
+        Bool r = p.F(a, b);
+        return !r;
+    }
+}
+
+Game Right(P p) {
+    Bool O(Bool a, Bool b) {
+        if (a) {
+            return !b;
+        }
+        return true;
+    }
+}
+
+export as GC;

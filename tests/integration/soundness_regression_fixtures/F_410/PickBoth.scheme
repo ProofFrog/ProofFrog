@@ -1,0 +1,10 @@
+import 'Pick.primitive';
+
+Scheme PickBoth() extends Pick {
+    Int F(Bool b) {
+        if (b) {
+            return 1;
+        }
+        return 0;
+    }
+}

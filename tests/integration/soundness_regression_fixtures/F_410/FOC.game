@@ -1,0 +1,33 @@
+import 'Pick.primitive';
+
+// Left's Test(false) returns T.F(false) and skips the counter update;
+// Right returns 0 there, which is F(false) for PickBoth, and also skips it.
+Game Left(Pick T) {
+    Int c = 0;
+    Int Test(Bool b) {
+        if (!b) {
+            return T.F(b);
+        }
+        c = c + 1;
+        return c;
+    }
+    Int Get() {
+        return c;
+    }
+}
+
+Game Right(Pick T) {
+    Int c = 0;
+    Int Test(Bool b) {
+        if (!b) {
+            return 0;
+        }
+        c = c + 1;
+        return c;
+    }
+    Int Get() {
+        return c;
+    }
+}
+
+export as FOC;

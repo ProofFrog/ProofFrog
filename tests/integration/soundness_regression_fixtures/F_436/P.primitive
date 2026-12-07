@@ -1,0 +1,3 @@
+Primitive P() {
+    Bool F(Bool a, Bool b);
+}

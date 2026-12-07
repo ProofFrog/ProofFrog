@@ -1,0 +1,18 @@
+// Positive control for typed_sample.proof: E(c) is always {0b0}, so both
+// sides draw from BitString<1> \ {0b0}.
+// Sound engine: Proof Succeeded!
+import 'P.primitive';
+import 'S.scheme';
+import 'GC.game';
+
+proof:
+
+let:
+    S s = S();
+
+theorem:
+    GC(s);
+
+games:
+    GC(s).Left against GC(s).Adversary;
+    GC(s).Right against GC(s).Adversary;

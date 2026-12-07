@@ -669,6 +669,11 @@ CASES = [
      "the same, with a callee body that has a statement but no return"),
     ("F-407", "void_return_control.proof", "type_error", "method inliner",
      "the same return as the method's last statement, also refused"),
+    ("F-410", "falloff.proof", "reject", "method inliner",
+     "return T.F(b); with F running off its end when b is false was "
+     "replaced by F's body, so the caller went on past its return"),
+    ("F-410", "falloff_control.proof", "accept", "method inliner",
+     "positive control: F returns on every path"),
     ("F-413", "cover_dec.proof", "accept", "RemoveUnreachable",
      "the last if of a run of returning ifs covering every execution was "
      "kept, its condition always true, so Dec did not reduce to return None"),
@@ -794,6 +799,21 @@ CASES = [
      "SinkDeclarationIntoBranch",
      "positive control: the declaration before the if and in its only branch, "
      "with no write in between, are identified"),
+    ("F-436", "nested.proof", "reject", "method inliner",
+     "a return nested in an inner if of the callee stayed in the caller, "
+     "so it returned from the caller"),
+    ("F-436", "loop.proof", "reject", "method inliner",
+     "a return inside a loop of the callee stayed in the caller"),
+    ("F-436", "nested_control.proof", "accept", "method inliner",
+     "positive control: the same callee against a true equivalent"),
+    ("F-437", "typed_sample.proof", "reject", "method inliner",
+     "a typed draw holding the call was copied with its type into each leaf "
+     "of the callee's if-tree, so the variable was declared only in the "
+     "branches and read undeclared after the if"),
+    ("F-437", "typed_sample_nested.proof", "reject", "method inliner",
+     "the same with a return nested in an inner if of the callee"),
+    ("F-437", "typed_sample_control.proof", "accept", "method inliner",
+     "positive control: the same callee against a true equivalent"),
     ("MEMBER-READ-IF-CONDITION-ALIAS", "stale_definition.proof", "reject",
      "IfConditionAliasSubstitution",
      "a field read only via M.keys escaped the Initialize-only check"),
@@ -1413,6 +1433,18 @@ FAILED_STEP = {
     ("F-404", "many.proof"): (
         "Step 1 failed: G_many(P).Left -> G_many(P).Right\n"
         "    G_many(P).Left: inlining did not finish within 200 rounds"
+    ),
+    ("F-410", "falloff.proof"): (
+        "    FO(T).Left: cannot inline T.F: a path through it does not end"
+        " in a return"
+    ),
+    ("F-436", "nested.proof"): "Step 1 failed: G(s).Left -> G(s).Right",
+    ("F-436", "loop.proof"): (
+        "    GL(s).Left: cannot inline s.L: it has a return inside a loop"
+    ),
+    ("F-437", "typed_sample.proof"): "Step 1 failed: G(s).Left -> G(s).Right",
+    ("F-437", "typed_sample_nested.proof"): (
+        "Step 1 failed: G(s).Left -> G(s).Right"
     ),
     ("Z3-FIELD-ACCESS", "group_equality.proof"): (
         "Step 2 failed: Swapped(G) -> GroupEquality(G).Right"

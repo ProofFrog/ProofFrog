@@ -1,0 +1,23 @@
+import 'PL.primitive';
+
+// L(a) is a, so Left.O(true) returns false; Right.O always returns true
+// (written as Left.O resolved with the loop's return left in it).
+Game Left(PL p) {
+    Bool O(Bool a) {
+        Bool r = p.L(a);
+        return !r;
+    }
+}
+
+Game Right(PL p) {
+    Bool O(Bool a) {
+        for (Int i = 0 to 1) {
+            if (a) {
+                return true;
+            }
+        }
+        return true;
+    }
+}
+
+export as GL;

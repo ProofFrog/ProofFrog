@@ -1,0 +1,22 @@
+// Target: method inliner (visitors.InlineTransformer.transform_func_call).
+// SL.L returns from inside a loop. The return stayed in the caller, so
+// Left.O became `Bool r; for (...) { if (a) { return true; } } r = false;
+// return !r;`, which is Right.O. The inliner now refuses a return inside a
+// loop unless the caller's statement is `return p.L(a);`, and the hop fails.
+// Distinguisher: O(true) is false on Left, true on Right.
+// Sound engine: Proof Failed! Unsound engine: Proof Succeeded!
+import 'PL.primitive';
+import 'SL.scheme';
+import 'GL.game';
+
+proof:
+
+let:
+    SL s = SL();
+
+theorem:
+    GL(s);
+
+games:
+    GL(s).Left against GL(s).Adversary;
+    GL(s).Right against GL(s).Adversary;

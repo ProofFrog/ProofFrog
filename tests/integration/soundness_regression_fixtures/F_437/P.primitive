@@ -1,0 +1,4 @@
+Primitive P() {
+    Set<BitString<1>> E(Bool c);
+    Set<BitString<1>> F(Bool c);
+}

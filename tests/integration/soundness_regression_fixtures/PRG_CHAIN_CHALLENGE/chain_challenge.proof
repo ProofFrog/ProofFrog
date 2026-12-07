@@ -1,0 +1,252 @@
+// Positive control for two completeness fixes, on a stateful generator
+// whose step splits one PRG output into the next seed and an output
+// (ChainChallenge.game): the challenged outputs look uniform.
+//
+// Proof: a hybrid over the q calls, twice. H(h): the first h calls return a
+// uniform output and leave a uniform seed; later calls are real. HR(h): the
+// same with later calls as in Random. Real = H(0) -> ... -> H(q) = Ideal =
+// HR(q) -> ... -> HR(0) = Random; the second induction runs downwards,
+// through the index q - i + 1.
+//
+// - Counter Guarded Fresh Field Reuse, in HybBefore(i) -> Real compose
+//   R_Step(i): step i's fresh seed v seeds the next seed through a local
+//   (y = G(v); s = y[0 : lambda];), not directly.
+// - Simplify Ifs, in HybAfterR(i) -> Random compose R_StepR(i): step i's
+//   arm ends "if (challenge) { r <- U; return r; } r' <- U; return r';",
+//   a branch that repeats the statements after it.
+
+import 'PRG.primitive';
+import 'PRGSecurity.game';
+import 'ChainChallenge.game';
+
+proof:
+
+let:
+    Int lambda;
+    Int stretch;
+    Int q;
+    PRG G = PRG(lambda, stretch);
+
+assume:
+    PRGSecurity(G);
+    calls <= q;
+
+theorem:
+    ChainChallenge(G);
+
+games:
+    ChainChallenge(G).Real against ChainChallenge(G).Adversary;
+
+    assume HybBefore(G, 1).count >= 1;
+    assume R_Step(G, 1).count >= 1;
+
+    induction(i from 1 to q) {
+        HybBefore(G, i) against ChainChallenge(G).Adversary;
+        PRGSecurity(G).Real compose R_Step(G, i) against ChainChallenge(G).Adversary;
+        PRGSecurity(G).Random compose R_Step(G, i) against ChainChallenge(G).Adversary;
+        HybAfter(G, i) against ChainChallenge(G).Adversary;
+    }
+
+    assume R_Step(G, q).count < q + 1;
+    assume HybAfter(G, q).count < q + 1;
+
+    Ideal(G) against ChainChallenge(G).Adversary;
+
+    assume HybAfterR(G, q - 1 + 1).count < q + 1;
+    assume R_StepR(G, q - 1 + 1).count < q + 1;
+
+    induction(i from 1 to q) {
+        HybAfterR(G, q - i + 1) against ChainChallenge(G).Adversary;
+        PRGSecurity(G).Random compose R_StepR(G, q - i + 1) against ChainChallenge(G).Adversary;
+        PRGSecurity(G).Real compose R_StepR(G, q - i + 1) against ChainChallenge(G).Adversary;
+        HybBeforeR(G, q - i + 1) against ChainChallenge(G).Adversary;
+    }
+
+    assume HybBeforeR(G, q - q + 1).count >= 1;
+    assume R_StepR(G, q - q + 1).count >= 1;
+
+    ChainChallenge(G).Random against ChainChallenge(G).Adversary;
+
+// H(h-1): calls 1..h-1 uniform, then real.
+Game HybBefore(PRG G, Int h) {
+    Int count;
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        count = 0;
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        count = count + 1;
+        if (count < h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else {
+            BitString<G.lambda + G.stretch> y = G.evaluate(s);
+            s = y[0 : G.lambda];
+            return y[G.lambda : G.lambda + G.stretch];
+        }
+    }
+}
+
+// H(h): calls 1..h uniform, then real.
+Game HybAfter(PRG G, Int h) {
+    Int count;
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        count = 0;
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        count = count + 1;
+        if (count < h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else if (count == h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else {
+            BitString<G.lambda + G.stretch> y = G.evaluate(s);
+            s = y[0 : G.lambda];
+            return y[G.lambda : G.lambda + G.stretch];
+        }
+    }
+}
+
+// Call h asks the PRG challenger, whose fresh seed plays the uniform seed
+// left by call h-1.
+Reduction R_Step(PRG G, Int h) compose PRGSecurity(G) against ChainChallenge(G).Adversary {
+    Int count;
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        count = 0;
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        count = count + 1;
+        if (count < h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else if (count == h) {
+            BitString<G.lambda + G.stretch> y = challenger.Query();
+            s = y[0 : G.lambda];
+            return y[G.lambda : G.lambda + G.stretch];
+        } else {
+            BitString<G.lambda + G.stretch> y = G.evaluate(s);
+            s = y[0 : G.lambda];
+            return y[G.lambda : G.lambda + G.stretch];
+        }
+    }
+}
+
+Game Ideal(PRG G) {
+    BitString<G.stretch> Next(Bool challenge) {
+        BitString<G.stretch> r <- BitString<G.stretch>;
+        return r;
+    }
+}
+
+// HR(h-1): calls 1..h-1 uniform, then as in Random.
+Game HybBeforeR(PRG G, Int h) {
+    Int count;
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        count = 0;
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        count = count + 1;
+        if (count < h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else {
+            BitString<G.lambda + G.stretch> y = G.evaluate(s);
+            s = y[0 : G.lambda];
+            if (challenge) {
+                BitString<G.stretch> r <- BitString<G.stretch>;
+                return r;
+            }
+            return y[G.lambda : G.lambda + G.stretch];
+        }
+    }
+}
+
+// HR(h): calls 1..h uniform, then as in Random.
+Game HybAfterR(PRG G, Int h) {
+    Int count;
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        count = 0;
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        count = count + 1;
+        if (count < h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else if (count == h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else {
+            BitString<G.lambda + G.stretch> y = G.evaluate(s);
+            s = y[0 : G.lambda];
+            if (challenge) {
+                BitString<G.stretch> r <- BitString<G.stretch>;
+                return r;
+            }
+            return y[G.lambda : G.lambda + G.stretch];
+        }
+    }
+}
+
+// As R_Step, with the challenged output uniform.
+Reduction R_StepR(PRG G, Int h) compose PRGSecurity(G) against ChainChallenge(G).Adversary {
+    Int count;
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        count = 0;
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        count = count + 1;
+        if (count < h) {
+            s <- BitString<G.lambda>;
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        } else if (count == h) {
+            BitString<G.lambda + G.stretch> y = challenger.Query();
+            s = y[0 : G.lambda];
+            if (challenge) {
+                BitString<G.stretch> r <- BitString<G.stretch>;
+                return r;
+            }
+            return y[G.lambda : G.lambda + G.stretch];
+        } else {
+            BitString<G.lambda + G.stretch> y = G.evaluate(s);
+            s = y[0 : G.lambda];
+            if (challenge) {
+                BitString<G.stretch> r <- BitString<G.stretch>;
+                return r;
+            }
+            return y[G.lambda : G.lambda + G.stretch];
+        }
+    }
+}

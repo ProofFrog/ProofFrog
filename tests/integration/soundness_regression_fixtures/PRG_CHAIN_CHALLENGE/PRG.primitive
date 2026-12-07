@@ -1,0 +1,8 @@
+// A length-extending PRG: a lambda-bit seed to lambda + stretch bits, enough
+// for the next seed and an output (a stateful generator's step).
+Primitive PRG(Int lambda, Int stretch) {
+    Int lambda = lambda;
+    Int stretch = stretch;
+
+    deterministic BitString<lambda + stretch> evaluate(BitString<lambda> seed);
+}

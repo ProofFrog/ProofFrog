@@ -6531,6 +6531,45 @@ def test_simplify_if_no_near_miss_when_branches_merge() -> None:
     assert not misses
 
 
+def test_simplify_if_near_miss_on_tail_branch_with_effectful_condition() -> None:
+    # The last branch repeats the statements after the if, but dropping it
+    # would drop the call in its condition.
+    game_src = """
+        Game G(Gen S) {
+            Int Probe(Int x) {
+                if (S.Coin()) {
+                    return x;
+                }
+                return x;
+            }
+        }
+        """
+    result, misses = _simplify_if_misses(game_src)
+    assert result == frog_parser.parse_game(game_src)
+    assert len(misses) == 1
+    assert misses[0].method == "Probe"
+    assert "repeats the statements after the if" in misses[0].reason
+    assert "S.Coin()" in misses[0].reason
+
+
+def test_simplify_if_near_miss_on_tail_branch_with_map_index_condition() -> None:
+    game_src = """
+        Game G() {
+            Map<Int, Bool> M;
+            Int Probe(Int x) {
+                if (M[x]) {
+                    return x;
+                }
+                return x;
+            }
+        }
+        """
+    result, misses = _simplify_if_misses(game_src)
+    assert result == frog_parser.parse_game(game_src)
+    assert len(misses) == 1
+    assert "M[x]" in misses[0].reason
+
+
 def _guarded_true_return_misses(game_src: str) -> tuple[object, list[NearMiss]]:
     game = frog_parser.parse_game(game_src)
     ctx = _make_ctx()

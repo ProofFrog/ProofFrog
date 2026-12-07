@@ -935,6 +935,43 @@ def _unrenamable_binders(block: frog_ast.Block) -> set[str]:
     return names
 
 
+def _alpha_equivalent_blocks(
+    a: frog_ast.Block,
+    b: frog_ast.Block,
+    note: Callable[[str, set[str]], None],
+) -> bool:
+    """Whether *a* and *b* are the same block up to the names of the
+    variables each one binds. *note* receives a near miss when the blocks
+    look alike but the comparison cannot accept them."""
+    taken = block_mentioned_names(a) | block_mentioned_names(b)
+    unrenamable = _unrenamable_binders(a) | _unrenamable_binders(b)
+    if unrenamable:
+        if _rename_binders_blindly(a, taken) == _rename_binders_blindly(b, taken):
+            note(
+                "Branches look alike up to the names of their locals, but "
+                "a local's name is also used as a type name (or bound by a "
+                "tuple destructuring), so the branches are not compared",
+                unrenamable,
+            )
+        return False
+    normal_a = _normalize_block_locals(a, taken)
+    normal_b = _normalize_block_locals(b, taken)
+    if normal_a == normal_b:
+        return True
+    if _rename_binders_blindly(a, taken) == _rename_binders_blindly(b, taken):
+        # Alike only if a read outside a local's scope is taken for it.
+        outside = (set(block_binder_names(a)) & block_mentioned_names(normal_a)) | (
+            set(block_binder_names(b)) & block_mentioned_names(normal_b)
+        )
+        note(
+            "Branches match only if a read of a name outside the scope of "
+            "a same-named local (before its declaration, or after the block "
+            "that declares it) is taken for that local; they are kept apart",
+            outside,
+        )
+    return False
+
+
 class SimplifyIfTransformer(Transformer):
     """Merges adjacent if/else-if branches that have identical bodies.
 
@@ -977,35 +1014,7 @@ class SimplifyIfTransformer(Transformer):
         )
 
     def _alpha_equivalent(self, a: frog_ast.Block, b: frog_ast.Block) -> bool:
-        """Whether *a* and *b* are the same block up to the names of the
-        variables each one binds."""
-        taken = block_mentioned_names(a) | block_mentioned_names(b)
-        unrenamable = _unrenamable_binders(a) | _unrenamable_binders(b)
-        if unrenamable:
-            if _rename_binders_blindly(a, taken) == _rename_binders_blindly(b, taken):
-                self._note(
-                    "Branches look alike up to the names of their locals, but "
-                    "a local's name is also used as a type name (or bound by a "
-                    "tuple destructuring), so the branches are not compared",
-                    unrenamable,
-                )
-            return False
-        normal_a = _normalize_block_locals(a, taken)
-        normal_b = _normalize_block_locals(b, taken)
-        if normal_a == normal_b:
-            return True
-        if _rename_binders_blindly(a, taken) == _rename_binders_blindly(b, taken):
-            # Alike only if a read outside a local's scope is taken for it.
-            outside = (set(block_binder_names(a)) & block_mentioned_names(normal_a)) | (
-                set(block_binder_names(b)) & block_mentioned_names(normal_b)
-            )
-            self._note(
-                "Branches match only if a read of a name outside the scope of "
-                "a same-named local (before its declaration, or after the block "
-                "that declares it) is taken for that local; they are kept apart",
-                outside,
-            )
-        return False
+        return _alpha_equivalent_blocks(a, b, self._note)
 
     def transform_if_statement(
         self, if_statement: frog_ast.IfStatement
@@ -1033,6 +1042,100 @@ class SimplifyIfTransformer(Transformer):
             if not new_conditions:
                 new_conditions = [frog_ast.Boolean(True)]
         return frog_ast.IfStatement(new_conditions, new_blocks)
+
+
+class SimplifyIfTailTransformer(BlockTransformer):
+    """Drops the last branch of an ``if`` with no else when the statements
+    after the ``if`` repeat it.
+
+    In ``if (c1) {B1} ... else if (ck) {Bk} T`` (the rest of the block),
+    where every run of Bk returns and Bk is T up to the names of their
+    locals, a run that reaches the test of ``ck`` goes on with the same code
+    whether ``ck`` holds or not: Bk if it does, T if it does not (an earlier
+    branch that falls through is not taken on that run). So the branch can
+    go, and the whole ``if`` when it is the only branch. The test of ``ck``
+    is then no longer evaluated, so the rewrite needs ``ck`` to have no
+    effect (no call other than of a ``deterministic`` primitive method, no
+    map/array index); otherwise it records a near miss. This is the implicit
+    form of an else that repeats the branch before it (Simplify If).
+
+    Example::
+
+        if (b) { r <- T; return r; } s <- T; return s;
+      becomes:
+        s <- T; return s;
+    """
+
+    def __init__(self, ctx: PipelineContext | None = None) -> None:
+        self.ctx = ctx
+        self._method: str | None = None
+
+    def transform_method(self, method: frog_ast.Method) -> frog_ast.Method:
+        saved = self._method
+        self._method = method.signature.name
+        try:
+            return self._transform_children(method)
+        finally:
+            self._method = saved
+
+    def _note(self, reason: str, names: set[str]) -> None:
+        if self.ctx is None:
+            return
+        self.ctx.near_misses.append(
+            NearMiss(
+                transform_name="Simplify Ifs",
+                reason=reason,
+                location=None,
+                suggestion=None,
+                variable=", ".join(sorted(names)) or None,
+                method=self._method,
+            )
+        )
+
+    def _last_branch_repeats_tail(
+        self, if_statement: frog_ast.IfStatement, tail: frog_ast.Block
+    ) -> bool:
+        last = if_statement.blocks[-1]
+        return (
+            not if_statement.has_else_block()
+            and bool(last.statements)
+            and isinstance(last.statements[-1], frog_ast.ReturnStatement)
+            and len(last.statements) == len(tail.statements)
+            and _alpha_equivalent_blocks(last, tail, self._note)
+        )
+
+    def _transform_block_wrapper(self, block: frog_ast.Block) -> frog_ast.Block:
+        namespace = self.ctx.proof_namespace if self.ctx is not None else {}
+        statements = list(block.statements)
+        index = 0
+        while index < len(statements):
+            statement = statements[index]
+            if not (
+                isinstance(statement, frog_ast.IfStatement)
+                and self._last_branch_repeats_tail(
+                    statement, frog_ast.Block(statements[index + 1 :])
+                )
+            ):
+                index += 1
+                continue
+            blocker = _first_effectful_node([statement.conditions[-1]], namespace)
+            if blocker is not None:
+                self._note(
+                    f"The last branch of an if repeats the statements after "
+                    f"the if, but dropping it would drop the evaluation of "
+                    f"its condition, which evaluates '{blocker}' and may have "
+                    f"an effect",
+                    set(),
+                )
+                index += 1
+                continue
+            if len(statement.blocks) == 1:
+                del statements[index]
+            else:
+                statements[index] = frog_ast.IfStatement(
+                    statement.conditions[:-1], statement.blocks[:-1]
+                )
+        return frog_ast.Block(statements)
 
 
 def _implied_facts(
@@ -1598,6 +1701,43 @@ class FlagSetToAssignmentTransformer(BlockTransformer):
         return frog_ast.Block(new_statements)
 
 
+def _is_deterministic_primitive_call(
+    node: frog_ast.ASTNode, namespace: frog_ast.Namespace
+) -> bool:
+    """A call of a ``deterministic`` method of an instantiated primitive.
+
+    Such a call draws no coins and touches no game state
+    (FROGLANG_REFERENCE, evaluation order), so evaluating it has no effect.
+    Its arguments are separate nodes and are checked on their own.
+    """
+    if not isinstance(node, frog_ast.FuncCall):
+        return False
+    method = _lookup_primitive_method(node.func, namespace)
+    return method is not None and method.deterministic
+
+
+def _first_effectful_node(
+    expressions: Sequence[frog_ast.Expression], namespace: frog_ast.Namespace
+) -> frog_ast.ASTNode | None:
+    """The first node of *expressions* whose evaluation may have an effect,
+    so that a pass may not drop it: a call (a method may be non-deterministic,
+    a random function lazily sampled) other than a call of a
+    ``deterministic`` primitive method, or a map/array index or slice (an
+    absent-key read). None when evaluating them has no effect."""
+    return next(
+        (
+            node
+            for expression in expressions
+            for node in _walk_nodes(expression)
+            if isinstance(
+                node, (frog_ast.FuncCall, frog_ast.ArrayAccess, frog_ast.Slice)
+            )
+            and not _is_deterministic_primitive_call(node, namespace)
+        ),
+        None,
+    )
+
+
 class RemoveEmptyIfTransformer(BlockTransformer):
     """Drops an ``if`` statement whose every arm is empty.
 
@@ -1613,19 +1753,6 @@ class RemoveEmptyIfTransformer(BlockTransformer):
     def __init__(self, ctx: PipelineContext) -> None:
         self.ctx = ctx
 
-    def _is_deterministic_primitive_call(self, node: frog_ast.ASTNode) -> bool:
-        """A call of a ``deterministic`` method of an instantiated primitive.
-
-        Such a call draws no coins and touches no game state
-        (FROGLANG_REFERENCE, evaluation order), so evaluating it has no
-        effect. Its arguments are separate nodes of the walk and are checked
-        on their own.
-        """
-        if not isinstance(node, frog_ast.FuncCall):
-            return False
-        method = _lookup_primitive_method(node.func, self.ctx.proof_namespace)
-        return method is not None and method.deterministic
-
     def _transform_block_wrapper(self, block: frog_ast.Block) -> frog_ast.Block:
         kept: list[frog_ast.Statement] = []
         for statement in block.statements:
@@ -1635,18 +1762,8 @@ class RemoveEmptyIfTransformer(BlockTransformer):
             ):
                 kept.append(statement)
                 continue
-            blocker = next(
-                (
-                    node
-                    for condition in statement.conditions
-                    for node in _walk_nodes(condition)
-                    if isinstance(
-                        node,
-                        (frog_ast.FuncCall, frog_ast.ArrayAccess, frog_ast.Slice),
-                    )
-                    and not self._is_deterministic_primitive_call(node)
-                ),
-                None,
+            blocker = _first_effectful_node(
+                statement.conditions, self.ctx.proof_namespace
             )
             if blocker is None:
                 continue
@@ -4663,7 +4780,8 @@ class SimplifyIf(TransformPass):
     name = "Simplify Ifs"
 
     def apply(self, game: frog_ast.Game, ctx: PipelineContext) -> frog_ast.Game:
-        return SimplifyIfTransformer(ctx).transform(game)
+        game = SimplifyIfTransformer(ctx).transform(game)
+        return SimplifyIfTailTransformer(ctx).transform(game)
 
 
 class FlagSetToAssignment(TransformPass):

@@ -1,0 +1,38 @@
+// A stateful generator: each call splits G(s) into the next seed and an
+// output. The adversary marks the calls whose outputs it challenges; in
+// Random those outputs are uniform, while the seed still moves on.
+import 'PRG.primitive';
+
+Game Real(PRG G) {
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        BitString<G.lambda + G.stretch> y = G.evaluate(s);
+        s = y[0 : G.lambda];
+        return y[G.lambda : G.lambda + G.stretch];
+    }
+}
+
+Game Random(PRG G) {
+    BitString<G.lambda> s;
+
+    Void Initialize() {
+        s <- BitString<G.lambda>;
+    }
+
+    BitString<G.stretch> Next(Bool challenge) {
+        BitString<G.lambda + G.stretch> y = G.evaluate(s);
+        s = y[0 : G.lambda];
+        if (challenge) {
+            BitString<G.stretch> r <- BitString<G.stretch>;
+            return r;
+        }
+        return y[G.lambda : G.lambda + G.stretch];
+    }
+}
+
+export as ChainChallenge;

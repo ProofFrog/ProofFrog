@@ -999,6 +999,11 @@ CASES = [
     ("FRESH-FIELD-REUSE", "uniq_bound.proof", "reject",
      "CounterGuardedFreshFieldReuse",
      "the guard bound |S| grows through another oracle's <-uniq[S] draws"),
+    ("PRG-CHAIN-CHALLENGE", "chain_challenge.proof", "accept",
+     "CounterGuardedFreshFieldReuse, SimplifyIf",
+     "positive control: a step's fresh seed sets the next seed through a local"
+     " (y = G(v); s = y[0 : lambda];), and a challenge branch repeats the"
+     " statements after it"),
 ]
 # fmt: on
 

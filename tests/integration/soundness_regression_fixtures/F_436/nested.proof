@@ -1,0 +1,24 @@
+// Target: method inliner (visitors.InlineTransformer.transform_func_call).
+// S.F returns from inside an if nested in the branch of another if. The
+// inliner moved the statements after an if into an else only when the if
+// was at the top of the callee and every branch returned, and replaced only
+// the returns that end a branch, so `return true;` stayed in the caller:
+// Left.O became `Bool r; if (a) { if (b) { return true; } r = false; } else
+// { r = false; } return !r;`, which is Right.O.
+// Distinguisher: O(true, true) is false on Left, true on Right.
+// Sound engine: Proof Failed! Unsound engine: Proof Succeeded!
+import 'P.primitive';
+import 'S.scheme';
+import 'G.game';
+
+proof:
+
+let:
+    S s = S();
+
+theorem:
+    G(s);
+
+games:
+    G(s).Left against G(s).Adversary;
+    G(s).Right against G(s).Adversary;

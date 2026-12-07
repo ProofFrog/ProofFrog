@@ -193,6 +193,8 @@ Draws uniformly from `Type` conditioned on the result not being in the set `S`. 
 
 A method whose return type is `Void` contains no `return` statement, at any depth (ruling Q18, 2026-11-18): it ends at the end of its body. FrogLang has no bare `return;`, and `return T.Take(b);` with a `Void` call `T.Take(b)` is refused too, in a scheme, a game, a reduction, and an intermediate game or reduction in a proof, including as the method's last statement (write the call as a statement, `T.Take(b);`). To skip the rest of a `Void` method, put that rest in an `else` block. The type checker rejects a `return` in a `Void` method.
 
+A `return` may sit anywhere in a method, including deep inside nested `if` blocks. When the engine inlines a scheme or game method into the method that calls it, it moves the statements after an `if` holding a `return` into each branch of that `if`, so every `return` ends a path through the body and becomes the caller's statement with the call replaced by the returned value. Two shapes cannot be inlined, and a hop whose game needs them fails with a message naming the method: a `return` inside a loop, unless the caller's statement is `return <the call>;` (an engine limit; otherwise return once, after the loop), and a method that returns a value but has a path that does not end in a `return` (ruling Q19 makes that a type error).
+
 ### 4.4 Conditional
 
 ```

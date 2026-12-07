@@ -1,0 +1,19 @@
+// Target: method inliner (visitors.InlineTransformer.transform_func_call),
+// positive control for falloff.proof.
+// Hypothesis: when the callee returns on every path (PickBoth.F returns 1 or
+// 0), inlining `return T.F(b);` keeps the caller's exit, so Left (which
+// returns F(false) = 0 and skips the update) equals Right (which returns 0
+// and skips it).
+// Sound engine: Proof Succeeded!
+import 'Pick.primitive';
+import 'PickBoth.scheme';
+import 'FOC.game';
+proof:
+let:
+    PickBoth T = PickBoth();
+assume:
+theorem:
+    FOC(T);
+games:
+    FOC(T).Left against FOC(T).Adversary;
+    FOC(T).Right against FOC(T).Adversary;

@@ -1476,7 +1476,7 @@ class ProofEngine:
         for step in (current_step, next_step):
             try:
                 games.append(self._get_game_ast(step.challenger, step.reduction))
-            except UnresolvedGameError as e:
+            except (UnresolvedGameError, visitors.InliningError) as e:
                 return f"{self._step_display(step)}: {e}"
         return games[0], games[1]
 
@@ -3216,7 +3216,10 @@ class UnsupportedFieldInitializerError(Exception):
 
 class UnresolvedGameError(Exception):
     """A proof step's game the engine cannot check: a hop that needs it
-    fails, with this error's message."""
+    fails, with this error's message.
+
+    The inliner's own refusals (`visitors.InliningError`, e.g. a callee
+    return inside a loop, F-436) are reported the same way."""
 
 
 class ChangingTypeNameError(UnresolvedGameError):

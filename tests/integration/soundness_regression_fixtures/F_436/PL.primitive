@@ -1,0 +1,3 @@
+Primitive PL() {
+    Bool L(Bool a);
+}

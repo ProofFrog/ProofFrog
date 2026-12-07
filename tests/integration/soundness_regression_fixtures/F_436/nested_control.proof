@@ -1,0 +1,19 @@
+// Positive control for nested.proof: the same callee, against a game that
+// computes !(a && b). With the nested return left in the caller, Left.O
+// resolved to `return true;` and this true equivalence failed.
+// Sound engine: Proof Succeeded!
+import 'P.primitive';
+import 'S.scheme';
+import 'GC.game';
+
+proof:
+
+let:
+    S s = S();
+
+theorem:
+    GC(s);
+
+games:
+    GC(s).Left against GC(s).Adversary;
+    GC(s).Right against GC(s).Adversary;

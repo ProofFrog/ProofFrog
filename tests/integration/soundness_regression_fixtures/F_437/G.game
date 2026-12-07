@@ -1,0 +1,19 @@
+import 'P.primitive';
+
+// When E(c) is always {0b0} and F(c) always {0b1}, Left.O always returns
+// 0b1 (the only value outside {0b0}) and Right.O always returns 0b0.
+Game Left(P p) {
+    BitString<1> O(Bool c) {
+        BitString<1> v <- BitString<1> \ p.E(c);
+        return v;
+    }
+}
+
+Game Right(P p) {
+    BitString<1> O(Bool c) {
+        BitString<1> v <- BitString<1> \ p.F(c);
+        return v;
+    }
+}
+
+export as G;

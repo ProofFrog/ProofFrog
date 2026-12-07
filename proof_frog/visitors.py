@@ -1020,6 +1020,12 @@ def snapshot_starting_values(game: frog_ast.Game) -> frog_ast.Game:
     return result
 
 
+class InliningError(Exception):
+    """A call the inliner cannot replace by its callee's body without
+    changing what the caller does. The game is then not resolved, and a hop
+    that needs it fails."""
+
+
 def block_unconditionally_returns(block: frog_ast.Block) -> bool:
     """True if every execution path through *block* ends with a return."""
     if not block.statements:
@@ -1032,35 +1038,102 @@ def block_unconditionally_returns(block: frog_ast.Block) -> bool:
     return False
 
 
-def _normalize_early_returns(
+def _contains_return(node: frog_ast.ASTNode) -> bool:
+    return (
+        SearchVisitor[frog_ast.ASTNode](
+            lambda n: isinstance(n, frog_ast.ReturnStatement)
+        ).visit(node)
+        is not None
+    )
+
+
+# The most statements `_returns_at_path_ends` copies into branches for one
+# callee: each `if` that returns on some but not all paths doubles the
+# statements after it, so a run of them grows exponentially.
+_MAX_COPIED_STATEMENTS = 10_000
+
+
+def _returns_at_path_ends(
     stmts: list[frog_ast.Statement],
+    callee: str,
+    keep_loop_returns: bool,
+    budget: Optional[list[int]] = None,
 ) -> list[frog_ast.Statement]:
-    """Fold statements after an if-with-return into else branches.
+    """*stmts*, a method body, rewritten so that each ``return`` is the last
+    statement of a path through it: the last statement of the list, or,
+    recursively, of a branch of a final ``if`` that has an ``else``.
 
-    Converts::
+    The statements after an ``if`` holding a ``return`` move into each of
+    its branches, and an ``if`` without an ``else`` gets one holding them::
 
-        [if (C) { return X; }, S1, ..., return Y]
+        [S0, if (C) { B }, S1, ..., Sn]  ->  [S0, if (C) { B; S1; ...; Sn }
+                                                  else { S1; ...; Sn }]
 
-    into::
+    at every depth, so a ``return`` nested in ``B`` ends a path, and the
+    statements after a ``return`` (which never run) are dropped. Each branch
+    runs exactly the statements it ran before, in the same order. A path
+    that ran off the end of *stmts* still does. The inliner turns each
+    ``return`` it finds at the end of a path into the caller's statement;
+    a ``return`` it left elsewhere returned from the caller (F-436).
 
-        [if (C) { return X; } else { S1; ...; return Y; }]
-
-    Only fires when every execution path through the if-block
-    unconditionally returns (not merely when *some* path returns).
-    Applied recursively for chains of early returns.
+    A ``return`` inside a loop cannot end a path: the loop's remaining
+    iterations cannot move into a branch. With *keep_loop_returns* (the
+    caller's statement is ``return <the call>;``, so each ``return e;`` of
+    the callee, wherever it sits, is that statement with the call replaced
+    by ``e``), such a loop stays as it is, and the statements after it are
+    a path that may still need to return. Otherwise it raises
+    :class:`InliningError`, as it does when the copies would exceed
+    ``_MAX_COPIED_STATEMENTS`` (*budget* holds what is left of it).
     """
-    for i, stmt in enumerate(stmts):
-        if (
-            isinstance(stmt, frog_ast.IfStatement)
-            and not stmt.has_else_block()
-            and all(block_unconditionally_returns(block) for block in stmt.blocks)
-            and i < len(stmts) - 1
-        ):
-            remaining = stmts[i + 1 :]
-            folded = _normalize_early_returns(remaining)
-            new_blocks = list(stmt.blocks) + [frog_ast.Block(folded)]
-            new_if = frog_ast.IfStatement(list(stmt.conditions), new_blocks)
-            return stmts[:i] + [new_if]
+    if budget is None:
+        budget = [_MAX_COPIED_STATEMENTS]
+    loop_types = (frog_ast.NumericFor, frog_ast.GenericFor)
+    for index, statement in enumerate(stmts):
+        if isinstance(statement, frog_ast.ReturnStatement):
+            return stmts[: index + 1]
+        if not _contains_return(statement):
+            continue
+        if keep_loop_returns and isinstance(statement, loop_types):
+            continue
+        if not isinstance(statement, frog_ast.IfStatement):
+            where = (
+                "inside a loop"
+                if isinstance(statement, loop_types)
+                else f"inside the statement {statement}"
+            )
+            raise InliningError(
+                f"cannot inline {callee}: it has a return {where}. The engine"
+                " inlines such a method only where the caller returns the"
+                f" call's value (`return {callee}(...);`), or once each of"
+                " its returns ends a path through its body; return once,"
+                " after the loop (an engine limit)."
+            )
+        rest = stmts[index + 1 :]
+        blocks = list(statement.blocks)
+        if not statement.has_else_block():
+            blocks.append(frog_ast.Block([]))
+        budget[0] -= len(rest) * len(blocks)
+        if budget[0] < 0:
+            raise InliningError(
+                f"cannot inline {callee}: making each of its returns end a path"
+                " copies the statements after an if into each branch, and its"
+                " ifs that return on some paths but not all need too many"
+                " copies (an engine limit)."
+            )
+        new_blocks = [
+            frog_ast.Block(
+                _returns_at_path_ends(
+                    list(block.statements) + copy.deepcopy(rest),
+                    callee,
+                    keep_loop_returns,
+                    budget,
+                )
+            )
+            for block in blocks
+        ]
+        return stmts[:index] + [
+            frog_ast.IfStatement(list(statement.conditions), new_blocks)
+        ]
     return stmts
 
 
@@ -1417,6 +1490,32 @@ class InlineTransformer(Transformer):
                 transformed_method.block, return_type, return_name
             )
 
+        # Every return of the callee must end a path through its body, so
+        # that each is replaced by the caller's statement below and none
+        # returns from the caller (F-436). A callee that returns a value must
+        # return on every path: on a path that runs off its end the caller's
+        # statement would be dropped and the caller would go on (F-410). A
+        # Void callee's call is a statement of its own, which is dropped on
+        # every path (a return, which the type checker refuses there, becomes
+        # the statement with the call replaced by the returned expression).
+        callee_name = f"{exp.func.the_object.name}.{exp.func.name}"
+        call_site_stmt = self.blocks[-1].statements[self.statement_index]
+        normalized = _returns_at_path_ends(
+            list(transformed_method.block.statements),
+            callee_name,
+            keep_loop_returns=isinstance(call_site_stmt, frog_ast.ReturnStatement)
+            and call_site_stmt.expression is exp,
+        )
+        if not isinstance(
+            return_type, frog_ast.Void
+        ) and not block_unconditionally_returns(frog_ast.Block(normalized)):
+            raise InliningError(
+                f"cannot inline {callee_name}: a path through it does not end"
+                f" in a return, but it returns {return_type}. A method that"
+                " returns a value must return on every path; end each path"
+                " with a return, or the method with one."
+            )
+
         block_to_transform = self.blocks.pop()
 
         statements_so_far = list(block_to_transform.statements[: self.statement_index])
@@ -1425,7 +1524,7 @@ class InlineTransformer(Transformer):
             block_to_transform.statements[self.statement_index + 1 :]
         )
 
-        if not transformed_method.block.statements:
+        if not normalized:
             # Empty method body (e.g. a Void Initialize with no statements):
             # the call does nothing once its arguments are evaluated, so the
             # call site is replaced by the bindings alone. An argument that
@@ -1437,12 +1536,8 @@ class InlineTransformer(Transformer):
             self.finished = True
             return exp
 
-        call_site_stmt = block_to_transform.statements[self.statement_index]
-
-        # Normalize early returns: fold remaining statements into else
-        # branches so that normalized[:-1] contains no returns.
-        normalized = _normalize_early_returns(list(transformed_method.block.statements))
-
+        # After the normalization above, normalized[:-1] holds no return,
+        # except inside a loop where the caller's statement is `return exp;`.
         statements_so_far += bindings + list(normalized[:-1])
 
         final_statement = normalized[-1]
@@ -1472,21 +1567,31 @@ class InlineTransformer(Transformer):
             # current block). Hoist the declaration out of the branches and
             # emit plain (untyped) assignments at the leaves instead, which
             # those transforms handle correctly.
+            # A typed draw (`T v <- T \ call(...);`) declares its variable
+            # too: copied into each leaf with its type, it declared `v` only
+            # inside the branches, and a later read of `v` named a variable
+            # declared nowhere in scope (F-437).
             decl_stmts: list[frog_ast.Statement] = []
             site_stmt: frog_ast.Statement = call_site_stmt
             if (
-                isinstance(call_site_stmt, frog_ast.Assignment)
+                isinstance(
+                    call_site_stmt,
+                    (frog_ast.Assignment, frog_ast.Sample, frog_ast.UniqueSample),
+                )
                 and call_site_stmt.the_type is not None
-                and isinstance(call_site_stmt.var, frog_ast.Variable)
             ):
+                if not isinstance(call_site_stmt.var, frog_ast.Variable):
+                    raise InliningError(
+                        f"cannot inline {callee_name} in {call_site_stmt}: the"
+                        " statement declares something other than a variable"
+                    )
                 decl_stmts = [
                     frog_ast.VariableDeclaration(
                         call_site_stmt.the_type, call_site_stmt.var.name
                     )
                 ]
-                site_stmt = frog_ast.Assignment(
-                    None, call_site_stmt.var, call_site_stmt.value
-                )
+                site_stmt = copy.copy(call_site_stmt)
+                site_stmt.the_type = None
             new_if = _replace_returns_in_if(
                 final_statement,
                 exp,

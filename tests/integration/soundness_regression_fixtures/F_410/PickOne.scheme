@@ -1,0 +1,9 @@
+import 'Pick.primitive';
+
+Scheme PickOne() extends Pick {
+    Int F(Bool b) {
+        if (b) {
+            return 1;
+        }
+    }
+}

@@ -2553,13 +2553,29 @@ def _counter_arm_guards(
     return counter, bound, if_stmt
 
 
+def _computed_from(statements: list[frog_ast.Statement], local: str) -> set[str]:
+    """*local* and the locals that top-level declarations ``T w = e;`` in
+    *statements* compute from it, directly or through each other."""
+    names = {local}
+    for stmt in statements:
+        if (
+            isinstance(stmt, frog_ast.Assignment)
+            and stmt.the_type is not None
+            and isinstance(stmt.var, frog_ast.Variable)
+            and any(_references_name(stmt.value, name) for name in names)
+        ):
+            names.add(stmt.var.name)
+    return names
+
+
 def _reuse_candidates(
     arm: frog_ast.Block, fields: list[frog_ast.Field]
 ) -> list[tuple[int, frog_ast.Field]]:
     """Top-level draws ``T v <- T;`` in *arm* that seed a field ``f`` of type
     ``T``: no statement before the draw mentions ``f``, the first statement
-    after it that mentions ``f`` is ``f = e;`` with ``e`` reading ``v`` and
-    not ``f``, and no statement in between may return."""
+    after it that mentions ``f`` is ``f = e;`` with ``e`` not reading ``f``
+    and reading ``v`` or a local computed from ``v`` in between
+    (``y = F(v); f = y[0 : n];``), and no statement in between may return."""
     candidates: list[tuple[int, frog_ast.Field]] = []
     statements = arm.statements
     for j, stmt in enumerate(statements):
@@ -2584,11 +2600,12 @@ def _reuse_candidates(
             if not later:
                 continue
             write = statements[later[0]]
+            seeds = _computed_from(list(statements[j + 1 : later[0]]), local)
             if not (
                 isinstance(write, frog_ast.Assignment)
                 and write.the_type is None
                 and write.var == frog_ast.Variable(field.name)
-                and _references_name(write.value, local)
+                and any(_references_name(write.value, name) for name in seeds)
                 and not _references_name(write.value, field.name)
             ):
                 continue
@@ -2714,14 +2731,16 @@ def _counter_guarded_fresh_field_reuse(
     ``h - 1``). If Initialize and A both end with ``f <- T;`` and mention
     ``f`` no more, and no other method or later statement mentions ``f``,
     then ``f`` holds a uniform value nothing has read when B starts. A draw
-    ``T v <- T;`` in B, followed by ``f = e;`` (``e`` reading ``v``) before
-    any other mention of ``f`` or any return, may then become ``T v = f;``:
-    the old value of ``f`` is read nowhere else, so it is a uniform value
-    independent of everything the adversary sees, just like a fresh draw.
+    ``T v <- T;`` in B, followed by ``f = e;`` (``e`` not reading ``f``)
+    before any other mention of ``f`` or any return, may then become
+    ``T v = f;``: the old value of ``f`` is read nowhere else, so it is a
+    uniform value independent of everything the adversary sees, just like a
+    fresh draw.
 
     The rewrite fires only when ``f`` is read outside B (otherwise ``f`` is
-    dead and other passes remove it) and when ``f``'s new value reads ``v``,
-    so equivalent games with uniform branches keep their local draws.
+    dead and other passes remove it) and when ``f``'s new value reads ``v``
+    or a local computed from ``v`` (``y = F(v); f = y[0 : n];``), so
+    equivalent games with uniform branches keep their local draws.
     """
     if not game.has_method("Initialize"):
         return game

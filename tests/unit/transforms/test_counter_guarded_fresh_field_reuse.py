@@ -150,6 +150,38 @@ def test_initialize_statements_after_draw_not_touching_field() -> None:
     assert result == _game(init=init, arm_b=_ARM_B_REUSED)
 
 
+def test_new_key_reads_draw_through_local() -> None:
+    """The next key is a local computed from u (one KDF call split into the
+    next key and the output), not u itself."""
+    arm_b = """
+            BitString<lambda> u <- BitString<lambda>;
+            BitString<lambda> k = F.evaluate(u, 0^1);
+            BitString<lambda> o = F.evaluate(u, 1^1);
+            ck = k;
+            return o;"""
+    result, _ = _apply(_game(arm_b=arm_b))
+    assert result == _game(
+        arm_b=arm_b.replace(
+            "BitString<lambda> u <- BitString<lambda>;", "BitString<lambda> u = ck;"
+        )
+    )
+
+
+def test_new_key_reads_draw_through_chain_of_locals() -> None:
+    arm_b = """
+            BitString<lambda> u <- BitString<lambda>;
+            BitString<lambda> t = F.evaluate(u, 0^1);
+            BitString<lambda> k = F.evaluate(t, 0^1);
+            ck = k;
+            return F.evaluate(u, 1^1);"""
+    result, _ = _apply(_game(arm_b=arm_b))
+    assert result == _game(
+        arm_b=arm_b.replace(
+            "BitString<lambda> u <- BitString<lambda>;", "BitString<lambda> u = ck;"
+        )
+    )
+
+
 def test_result_is_stable() -> None:
     """Once B reads the field, the pass does not fire again."""
     once, _ = _apply(_game())
@@ -422,6 +454,33 @@ def test_arm_b_overwrite_reads_field() -> None:
     game = _game(arm_b=arm_b)
     result, _ = _apply(game)
     assert result == game
+
+
+def test_arm_b_local_between_draw_and_overwrite_reads_field() -> None:
+    """The local the new key reads also reads the old ck: reusing ck as u
+    correlates the two terms, as when the new key reads ck directly."""
+    arm_b = """
+            BitString<lambda> u <- BitString<lambda>;
+            BitString<lambda> k = F.evaluate(u, 0^1) + ck;
+            ck = k;
+            return F.evaluate(u, 1^1);"""
+    game = _game(arm_b=arm_b)
+    result, _ = _apply(game)
+    assert result == game
+
+
+def test_new_key_reads_local_not_computed_from_draw() -> None:
+    """The local the new key reads does not depend on u: the pass leaves
+    the draw (as for a redraw of the field)."""
+    arm_b = """
+            BitString<lambda> u <- BitString<lambda>;
+            BitString<lambda> k = F.evaluate(x, 0^1);
+            ck = k;
+            return F.evaluate(u, 1^1);"""
+    game = _game(arm_b=arm_b, oracle_params="BitString<lambda> x")
+    result, ctx = _apply(game)
+    assert result == game
+    assert not _near_misses(ctx)
 
 
 def test_arm_b_never_overwrites_field() -> None:

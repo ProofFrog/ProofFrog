@@ -1024,6 +1024,11 @@ CASES = [
      "positive control: a step's fresh seed sets the next seed through a local"
      " (y = G(v); s = y[0 : lambda];), and a challenge branch repeats the"
      " statements after it"),
+    ("F-435", "attack_dead_loop.proof", "reject-bound", "advantage synthesis",
+     "a loop that never runs (for (Int i = 2 to 0)) counted -1 times, "
+     "cancelling the live query, so the claim bound: 0 passed"),
+    ("F-435", "control_dead_loop.proof", "accept", "advantage synthesis",
+     "positive control: the dead loop counts 0 and the live query once"),
 ]
 # fmt: on
 

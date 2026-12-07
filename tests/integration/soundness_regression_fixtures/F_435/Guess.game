@@ -1,0 +1,27 @@
+// A statistical fact: comparing guesses with a hidden uniform target is
+// indistinguishable from always answering false, up to count_Eq / |S|.
+
+Game Real(Set S) {
+    S target;
+
+    Void Initialize() {
+        target <- S;
+    }
+
+    Bool Eq(S c) {
+        return c == target;
+    }
+}
+
+Game Ideal(Set S) {
+    Void Initialize() {
+    }
+
+    Bool Eq(S c) {
+        return false;
+    }
+}
+
+advantage <= count_Eq / |S|;
+
+export as Guess;

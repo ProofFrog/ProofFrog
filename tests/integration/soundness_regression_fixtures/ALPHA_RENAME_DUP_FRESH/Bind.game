@@ -1,0 +1,23 @@
+import 'KEM.primitive';
+
+Game Breakable(KEM K) {
+    Bool Challenge(K.Ciphertext ct0, K.Ciphertext ct1) {
+        K.SharedSecret? s0 = K.Decaps(ct0);
+        K.SharedSecret? s1 = K.Decaps(ct1);
+        if (s0 == None) {
+            return false;
+        }
+        if (s1 == None) {
+            return false;
+        }
+        return s0 == s1 && ct0 != ct1;
+    }
+}
+
+Game Unbreakable(KEM K) {
+    Bool Challenge(K.Ciphertext ct0, K.Ciphertext ct1) {
+        return false;
+    }
+}
+
+export as Bind;

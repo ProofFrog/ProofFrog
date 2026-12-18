@@ -1,0 +1,5 @@
+Primitive KDF(Int Nin, Int Nout) {
+    Int Nin = Nin;
+    Int Nout = Nout;
+    deterministic BitString<Nout> evaluate(BitString<Nin> x);
+}

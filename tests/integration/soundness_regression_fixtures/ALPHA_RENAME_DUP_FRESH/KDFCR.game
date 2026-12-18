@@ -1,0 +1,15 @@
+import 'KDF.primitive';
+
+Game Breakable(KDF H) {
+    Bool Challenge(BitString<H.Nin> x0, BitString<H.Nin> x1) {
+        return x0 != x1 && H.evaluate(x0) == H.evaluate(x1);
+    }
+}
+
+Game Unbreakable(KDF H) {
+    Bool Challenge(BitString<H.Nin> x0, BitString<H.Nin> x1) {
+        return false;
+    }
+}
+
+export as KDFCR;

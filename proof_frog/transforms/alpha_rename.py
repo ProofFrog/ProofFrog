@@ -33,9 +33,12 @@ Scope discipline:
   ``UniqueSample`` and ``VariableDeclaration``. Game fields, game parameters,
   and proof-let / scheme / primitive names are left untouched. A method
   parameter that collides with an outer name is renamed too.
-* Only names matching ``__aN__`` are skipped on later iterations, so the pass
-  is idempotent on its own output. Other ``__``-prefixed binders are renamed.
-  A ``__aN__`` binder that collides with an outer name is renamed anyway.
+* Only the first occurrence of a name matching ``__aN__`` is skipped on later
+  iterations, so the pass is idempotent on its own output while still
+  re-freshening duplicate ``__aN__`` binders produced when another pass copies
+  a block across branches (such as ``If-Split Branch Assignment``). Other
+  ``__``-prefixed binders are always renamed. A ``__aN__`` binder that collides
+  with an outer name is renamed anyway.
 * Loop binders (``for (Int i ...)``) are masked in the loop-body scope so a
   same-named outer local cannot leak in.
 
@@ -111,6 +114,7 @@ class _AlphaRenamer:
         self._outer_names: frozenset[str] = outer_names
         self._only_locals = only_locals
         self._fresh_fn = fresh
+        self._claimed: set[str] = set()
 
     def _fresh(self, name: str) -> str:
         """A new name for the binder *name*."""
@@ -121,7 +125,7 @@ class _AlphaRenamer:
         while True:
             name = _FRESH.format(self._counter)
             self._counter += 1
-            if name not in self._outer_names:
+            if name not in self._outer_names and name not in self._claimed:
                 return name
 
     def rename_game(self, game: frog_ast.Game) -> frog_ast.Game:
@@ -132,6 +136,7 @@ class _AlphaRenamer:
         # converges: each iteration re-mints ``__a0__`` for a different binder.
         existing = [int(m) for m in _FRESH_RE.findall(str(game))]
         self._counter = (max(existing) + 1) if existing else 0
+        self._claimed = set()
         self._outer_names = (
             self._outer_names
             | {f.name for f in game.fields}
@@ -147,8 +152,17 @@ class _AlphaRenamer:
         signature = method.signature
         param_map: dict[str, str] = {}
         for param in signature.parameters:
-            if param.name in self._outer_names:
-                param_map[param.name] = self._fresh(param.name)
+            is_fresh = self._only_locals is None and bool(
+                _FRESH_RE.fullmatch(param.name)
+            )
+            if param.name in self._outer_names or (
+                is_fresh and param.name in self._claimed
+            ):
+                fresh = self._fresh(param.name)
+                self._claimed.add(fresh)
+                param_map[param.name] = fresh
+            elif is_fresh:
+                self._claimed.add(param.name)
         if not param_map:
             return frog_ast.Method(signature, self._rename_block(method.block, []))
         new_signature = copy.copy(signature)
@@ -162,10 +176,16 @@ class _AlphaRenamer:
 
     def _binder_name(self, name: str) -> str:
         """The name a loop binder gets: fresh if it collides with an outer
-        name (F-339), else unchanged. A fresh-looking name that collides is
-        renamed too; ``_fresh`` never mints an outer name, so this converges."""
-        if name in self._outer_names:
-            return self._fresh(name)
+        name (F-339) or repeats an already-claimed ``__aN__`` binder, else
+        unchanged. ``_fresh`` never mints an outer or claimed name, so this
+        converges."""
+        is_fresh = self._only_locals is None and bool(_FRESH_RE.fullmatch(name))
+        if name in self._outer_names or (is_fresh and name in self._claimed):
+            fresh = self._fresh(name)
+            self._claimed.add(fresh)
+            return fresh
+        if is_fresh:
+            self._claimed.add(name)
         return name
 
     def _rename_block(
@@ -242,13 +262,22 @@ class _AlphaRenamer:
             # same-named outer binding inside its scope.
             local[name] = name
             return None
-        if _FRESH_RE.fullmatch(name) and name not in self._outer_names:
-            # Already an AlphaRename fresh name: keep it (identity binding so a
-            # later same-name reference resolves to it) to guarantee
-            # fixed-point convergence.
+        if (
+            _FRESH_RE.fullmatch(name)
+            and name not in self._outer_names
+            and name not in self._claimed
+        ):
+            # Already an AlphaRename fresh name seen for the first time in
+            # this game: keep it (identity binding so a later same-name
+            # reference resolves to it) to guarantee fixed-point convergence.
+            # A repeated ``__aN__`` binder (e.g. after If-Split Branch
+            # Assignment duplicates a block across branches) falls through and
+            # gets a fresh name so local binder names stay globally unique.
+            self._claimed.add(name)
             local[name] = name
             return None
         fresh = self._fresh(name)
+        self._claimed.add(fresh)
         local[name] = fresh
         return fresh
 

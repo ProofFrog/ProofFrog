@@ -362,3 +362,195 @@ def test_generic_for_binder_type_does_not_see_its_own_binder() -> None:
     body = out.split("Int O()", 1)[1]
     assert "for (BitString<n> __a1__ in S)" in body
     assert "|__a1__|" in body
+
+
+# ---------------------------------------------------------------------------
+# Duplicate ``__aN__`` binders (produced when a mid-pipeline pass such as
+# If-Split Branch Assignment duplicates a block containing already-renamed
+# locals across branches) must receive distinct fresh names on the next
+# AlphaRename iteration, restoring global uniqueness and converging in one
+# pass.
+# ---------------------------------------------------------------------------
+
+
+def test_duplicate_fresh_binders_in_sibling_branches_are_separated() -> None:
+    """Two sibling branches both binding ``__a3__`` (the shape produced by
+    If-Split Branch Assignment) get distinct fresh names, each branch's reads
+    follow its own binder, and a second AlphaRename pass is a no-op."""
+    game = frog_parser.parse_game("""
+        Game G() {
+            Int O(Bool c, Int x, Int y) {
+                if (c) {
+                    Int __a3__ = x + 1;
+                    return __a3__;
+                } else {
+                    Int __a3__ = y + 2;
+                    return __a3__;
+                }
+            }
+        }
+        """)
+    once = AlphaRename().apply(game, _ctx())
+    if_stmt = once.methods[0].block.statements[0]
+    assert isinstance(if_stmt, frog_ast.IfStatement)
+    b0_decl, b0_ret = if_stmt.blocks[0].statements
+    b1_decl, b1_ret = if_stmt.blocks[1].statements
+    assert isinstance(b0_decl, frog_ast.Assignment)
+    assert isinstance(b1_decl, frog_ast.Assignment)
+    assert b0_decl.var == frog_ast.Variable("__a3__")
+    assert b1_decl.var != frog_ast.Variable("__a3__")
+    assert isinstance(b1_decl.var, frog_ast.Variable)
+    assert b0_ret == frog_ast.ReturnStatement(frog_ast.Variable("__a3__"))
+    assert b1_ret == frog_ast.ReturnStatement(b1_decl.var)
+    assert AlphaRename().apply(once, _ctx()) == once
+
+
+def test_duplicate_fresh_binder_after_else_unwrap_and_shadowing() -> None:
+    """An inner ``__a3__`` followed by an outer ``__a3__`` (the shape after
+    Else Unwrap), plus a nested shadowing ``__a0__`` whose RHS reads the outer
+    ``__a0__``, both keep exact scoping and distinct fresh names."""
+    game = frog_parser.parse_game("""
+        Game G() {
+            Int O(Bool c, Int x, Int y) {
+                Int __a0__ = x;
+                if (c) {
+                    Int __a0__ = __a0__ + 1;
+                    Int __a3__ = y;
+                    return __a0__;
+                }
+                Int __a3__ = y + 2;
+                return __a0__ + __a3__;
+            }
+        }
+        """)
+    once = AlphaRename().apply(game, _ctx())
+    stmts = once.methods[0].block.statements
+    outer_a0 = stmts[0]
+    if_stmt = stmts[1]
+    outer_a3 = stmts[2]
+    outer_ret = stmts[3]
+    assert isinstance(outer_a0, frog_ast.Assignment)
+    assert outer_a0.var == frog_ast.Variable("__a0__")
+    assert isinstance(if_stmt, frog_ast.IfStatement)
+    inner_a0, inner_a3, inner_ret = if_stmt.blocks[0].statements
+    assert isinstance(inner_a0, frog_ast.Assignment)
+    assert isinstance(inner_a0.var, frog_ast.Variable)
+    assert inner_a0.var.name != "__a0__"
+    # Position-sensitive scope: RHS of inner __a0__ still reads outer __a0__.
+    assert "__a0__ + 1" in str(inner_a0.value)
+    assert inner_ret == frog_ast.ReturnStatement(inner_a0.var)
+    assert isinstance(inner_a3, frog_ast.Assignment)
+    assert isinstance(outer_a3, frog_ast.Assignment)
+    assert isinstance(inner_a3.var, frog_ast.Variable)
+    assert isinstance(outer_a3.var, frog_ast.Variable)
+    assert inner_a3.var != outer_a3.var
+    assert "__a0__" in str(outer_ret)
+    assert outer_a3.var.name in str(outer_ret)
+    assert inner_a3.var.name not in str(outer_ret)
+    assert AlphaRename().apply(once, _ctx()) == once
+
+
+def test_duplicate_fresh_binders_across_forms_and_methods() -> None:
+    """Bare declarations with untyped reassignment, samples, unique samples,
+    loop binders, parameter collisions, and duplicate ``__aN__`` binders across
+    methods are all deduplicated and converge on the next pass."""
+    game = frog_parser.parse_game("""
+        Game G() {
+            Set<BitString<8>> S;
+            BitString<8> O1(Bool c) {
+                if (c) {
+                    BitString<8> __a0__;
+                    __a0__ = 0^8;
+                    BitString<8> __a1__ <- BitString<8>;
+                    BitString<8> __a2__ <-uniq[S] BitString<8>;
+                    return __a0__ + __a1__ + __a2__;
+                }
+                BitString<8> __a0__;
+                __a0__ = 1^8;
+                BitString<8> __a1__ <- BitString<8>;
+                BitString<8> __a2__ <-uniq[S] BitString<8>;
+                return __a0__ + __a1__ + __a2__;
+            }
+            Int O2(Int __a4__) {
+                Int __a4__ = __a4__ + 1;
+                for (Int __a5__ = 0 to 2) {
+                    __a4__ = __a4__ + __a5__;
+                }
+                for (Int __a5__ = 0 to 2) {
+                    __a4__ = __a4__ + __a5__;
+                }
+                return __a4__;
+            }
+            BitString<8> O3() {
+                BitString<8> __a0__ = 0^8;
+                return __a0__;
+            }
+        }
+        """)
+    once = AlphaRename().apply(game, _ctx())
+    # Collect every binder name across all methods; all __aN__ must be distinct.
+    binders: list[str] = []
+    for method in once.methods:
+        for param in method.signature.parameters:
+            if param.name.startswith("__a"):
+                binders.append(param.name)
+
+        def _walk(block: frog_ast.Block) -> None:
+            for s in block.statements:
+                if isinstance(s, frog_ast.VariableDeclaration):
+                    binders.append(s.name)
+                elif isinstance(s, frog_ast.NumericFor):
+                    binders.append(s.name)
+                    _walk(s.block)
+                elif isinstance(s, frog_ast.GenericFor):
+                    binders.append(s.var_name)
+                    _walk(s.block)
+                elif (
+                    isinstance(
+                        s,
+                        (frog_ast.Assignment, frog_ast.Sample, frog_ast.UniqueSample),
+                    )
+                    and s.the_type is not None
+                    and isinstance(s.var, frog_ast.Variable)
+                ):
+                    binders.append(s.var.name)
+                elif isinstance(s, frog_ast.IfStatement):
+                    for blk in s.blocks:
+                        _walk(blk)
+
+        _walk(method.block)
+    assert len(binders) == len(set(binders)), f"Duplicate binders survived: {binders}"
+    # Untyped reassignment in second branch followed its freshly renamed bare decl.
+    o1_stmts = once.methods[0].block.statements
+    second_decl = o1_stmts[1]
+    second_assign = o1_stmts[2]
+    assert isinstance(second_decl, frog_ast.VariableDeclaration)
+    assert isinstance(second_assign, frog_ast.Assignment)
+    assert second_decl.name != "__a0__"
+    assert second_assign.var == frog_ast.Variable(second_decl.name)
+    # Idempotence on second pass.
+    assert AlphaRename().apply(once, _ctx()) == once
+
+
+def test_only_locals_leaves_unrelated_duplicate_fresh_binders_alone() -> None:
+    """``rename_colliding_binders`` restricts renaming to *names* and must not
+    touch unrelated ``__aN__`` binders."""
+    from proof_frog.transforms.alpha_rename import (  # pylint: disable=import-outside-toplevel
+        rename_colliding_binders,
+    )
+
+    method = frog_parser.parse_method("""
+        Int O(Bool c, Int k) {
+            if (c) {
+                Int __a0__ = k;
+                return __a0__;
+            }
+            Int __a0__ = k + 1;
+            return __a0__;
+        }
+        """)
+    counter = iter(["k_fresh"])
+    renamed = rename_colliding_binders(method, frozenset({"k"}), lambda: next(counter))
+    out = str(renamed)
+    assert "Int k_fresh" in out
+    assert out.count("Int __a0__") == 2

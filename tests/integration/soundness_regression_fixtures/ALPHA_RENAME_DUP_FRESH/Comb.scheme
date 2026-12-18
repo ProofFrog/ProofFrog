@@ -1,0 +1,27 @@
+import 'KEM.primitive';
+import 'KDF.primitive';
+
+Scheme Comb(KEM K, KDF H) extends KEM {
+    requires H.Nin == K.Nss + K.Nct;
+    Int Nss = H.Nout;
+    Int Nct = K.Nct;
+    Set SharedSecret = BitString<H.Nout>;
+    Set Ciphertext = K.Ciphertext;
+
+    deterministic SharedSecret? Decaps(Ciphertext ct) {
+        K.SharedSecret? ss = K.Decaps(ct);
+        if (ss == None) {
+            return None;
+        }
+        BitString<H.Nin> inp = K.EncSS(ss) || K.EncCT(ct);
+        return H.evaluate(inp);
+    }
+
+    deterministic injective BitString<Nss> EncSS(SharedSecret ss) {
+        return ss;
+    }
+
+    deterministic injective BitString<Nct> EncCT(Ciphertext ct) {
+        return K.EncCT(ct);
+    }
+}

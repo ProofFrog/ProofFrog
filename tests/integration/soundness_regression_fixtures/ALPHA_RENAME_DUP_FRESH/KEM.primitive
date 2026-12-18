@@ -1,0 +1,10 @@
+Primitive KEM(Int Nss, Int Nct, Set SS, Set CT) {
+    Int Nss = Nss;
+    Int Nct = Nct;
+    Set SharedSecret = SS;
+    Set Ciphertext = CT;
+
+    deterministic SharedSecret? Decaps(Ciphertext ct);
+    deterministic injective BitString<Nss> EncSS(SharedSecret ss);
+    deterministic injective BitString<Nct> EncCT(Ciphertext ct);
+}

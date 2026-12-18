@@ -136,6 +136,7 @@ The dispatch caches are unbounded and keyed by class, so visitor and transformer
 ### `proof_frog/transforms/`
 
 Modular canonicalization pipeline; each file defines `TransformPass` subclasses in a specific domain (algebraic, sampling, control flow, inlining, symbolic, types, tuples, structural, standardization, assumptions, alpha-rename).
+`AlphaRename` runs first in `CORE_PIPELINE` and gives every local binder a fresh, game-wide unique `__aN__` name; it tracks already-claimed `__aN__` names across a pass so a duplicate `__aN__` binder copied across branches (for example by `If-Split Branch Assignment`) receives a fresh name on the next iteration instead of surviving as a name collision.
 `pipelines.py` assembles passes into `CORE_PIPELINE` (fixed-point canonicalization) and `STANDARDIZATION_PIPELINE` (post-canonicalization normalization).
 `_base.py` provides `TransformPass`, `PipelineContext`, and the `run_pipeline()`/`run_standardization()` runners.
 Every runner applies a pass through `apply_pass`, which refuses (keeps the input, near miss naming the pass) an output that names a changing variable in more type positions than its input (`changing_type_name_counts`; F-420): a type must name only values that stay fixed, since the passes compare types by their text and read a store into a declared variable as reading nothing of its type.

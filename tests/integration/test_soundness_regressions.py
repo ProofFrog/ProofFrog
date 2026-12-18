@@ -1029,6 +1029,12 @@ CASES = [
      "cancelling the live query, so the claim bound: 0 passed"),
     ("F-435", "control_dead_loop.proof", "accept", "advantage synthesis",
      "positive control: the dead loop counts 0 and the live query once"),
+    ("ALPHA-RENAME-DUP-FRESH", "option_none_bind.proof", "accept", "AlphaRename",
+     "duplicate __aN__ binders after If-Split Branch Assignment kept a dead "
+     "call alive before return false and blocked IfFalseReturnToConjunction"),
+    ("ALPHA-RENAME-DUP-FRESH", "option_none_bind_wrong.proof", "reject",
+     "AlphaRename",
+     "negative control: reusing s0 instead of s1 in the reduction must fail step 1"),
 ]
 # fmt: on
 
@@ -1459,6 +1465,9 @@ FAILED_STEP = {
     ),
     ("Z3-FIELD-ACCESS", "map_branch.proof"): (
         "Step 1 failed: MapBranch().Left -> MapBranch().Right"
+    ),
+    ("ALPHA-RENAME-DUP-FRESH", "option_none_bind_wrong.proof"): (
+        "Step 1 failed: Bind(C).Breakable -> KDFCR(H).Breakable compose R(K, H, C)"
     ),
 }
 

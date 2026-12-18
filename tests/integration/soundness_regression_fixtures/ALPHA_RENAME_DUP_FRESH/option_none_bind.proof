@@ -1,0 +1,49 @@
+import 'KEM.primitive';
+import 'KDF.primitive';
+import 'Comb.scheme';
+import 'Bind.game';
+import 'KDFCR.game';
+
+proof:
+
+let:
+    Int nss;
+    Int nct;
+    Int nout;
+    Set SS;
+    Set CT;
+    KEM K = KEM(nss, nct, SS, CT);
+    KDF H = KDF(nss + nct, nout);
+    Comb C = Comb(K, H);
+
+assume:
+    KDFCR(H);
+
+theorem:
+    Bind(C);
+
+games:
+    Bind(C).Breakable against Bind(C).Adversary;
+    KDFCR(H).Breakable compose R(K, H, C) against Bind(C).Adversary;
+    KDFCR(H).Unbreakable compose R(K, H, C) against Bind(C).Adversary;
+    Bind(C).Unbreakable against Bind(C).Adversary;
+
+Reduction R(KEM K, KDF H, Comb C) compose KDFCR(H) against Bind(C).Adversary {
+    Bool Challenge(C.Ciphertext ct0, C.Ciphertext ct1) {
+        K.SharedSecret? s0 = K.Decaps(ct0);
+        if (s0 == None) {
+            return false;
+        }
+        K.SharedSecret? s1 = K.Decaps(ct1);
+        if (s1 == None) {
+            return false;
+        }
+        if (ct0 == ct1) {
+            return false;
+        }
+        return challenger.Challenge(
+            K.EncSS(s0) || K.EncCT(ct0),
+            K.EncSS(s1) || K.EncCT(ct1)
+        );
+    }
+}
